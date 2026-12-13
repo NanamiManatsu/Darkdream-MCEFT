@@ -33,7 +33,9 @@
 
 ### 状态与关单
 
-- 待确认用 Backlog，已排期待开工用 Todo，开发、返工或 Draft PR 用 In progress，待审或待验收用 In review。阻塞时写明缺少的条件，延期时移回 Backlog。仓库未配置对应字段时用评论记录进度。
+- 进度以 GitHub Issue 标题下方的原生 **Status** 为准。通过状态菜单或 GitHub API 设置，禁止用评论、标题前缀或标签代替状态变更。评论用于认领、说明阻塞、记录证据和验收结果。
+- 分派、开工、转审、返工、延期及关单后回读实际状态，纠正自动变更造成的偏差。通过 GraphQL 操作时从当前仓库的 `planningStatuses` 查询目标 ID，用 `updateIssue` 设置 `statusId`，核对 `issue.status.name`。写入失败时报告原因及实际状态，不得声称已完成切换。
+- 待确认用 Backlog，已排期待开工用 Todo，开发、返工或 Draft PR 用 In progress，待审或待验收用 In review。阻塞时写明缺少的条件，延期时移回 Backlog。
 - 仍需验收的事项在 PR 正文用 `Refs #编号`，避免自动关单。审查后按实际进展核对状态。部分修复或等待实机验证时保持开放。
 - 完成前核对 PR 已合入 `main`、合并记录、验证结果及遗留范围。在关闭评论中附关联 PR 和验证结论，未覆盖场景由维护者确认。更新原题前缀，以 completed 关闭并核对 Done。无需改仓库的建议可直接记录处理结论。
 - 驳回先评论说明证据，再改原题为 `[已驳回]`，清理不适用标签，按原因选 `invalid` 或 `wontfix`，以 Not planned 关闭。重复事项补充独有证据，标记 `duplicate`，关联原单并按 Duplicate 关闭。保留原讨论，不另开替代单。
