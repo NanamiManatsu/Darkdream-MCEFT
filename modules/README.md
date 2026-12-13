@@ -22,16 +22,16 @@ Set-Location modules
 
 ```powershell
 .\gradlew.bat test --rerun
-.\gradlew.bat test --tests "*InventorySnapshotTest.changingOnlyTheBagParentChangesTheResolvedRootOfItsContents" --rerun
+.\gradlew.bat test --tests "*InventoryTest.handoff" --rerun
 ```
 
-报告位于 `build/reports/tests/test/index.html`。样例覆盖甲仓库、甲随身、地面、乙随身、乙仓库五个位置。它验证各状态下的归属，尚未执行实际交易或重启恢复。模型约束见[决策 003](../docs/decisions/003-domain.md)。
+报告位于 `build/reports/tests/test/index.html`。样例覆盖甲仓库、甲随身、地面、乙随身、乙仓库五个位置。M1.3 通过 Inventory 实际执行换手。并发争抢、版本冲突和失败回滚可用 `--tests "*InventoryTest"` 复跑。模型约束见[决策 003](../docs/decisions/003-domain.md)。
 
 ## M1.2 服务端模板目录
 
 服务端启动时加载[物品配置](../content/README.md)，停服时清空引用。通过 `Mceft.catalog()` 读取可选目录。启动前、停服后或加载失败时目录为空，调用方应停止处理物品请求。
 
-[ItemCatalog](src/main/java/io/github/nanamimanatsu/mceft/catalog/ItemCatalog.java) 提供 `latest(key)` 与 `find(key, revision)`，缺失时返回空 Optional。`create(key, quantity, chargePercent)` 使用最新修订、随机 UUID 和初始版本 0 创建实例。数量必须显式提供，电量用 OptionalInt 表示。未知键或非法数量会抛出 IllegalArgumentException。新实例尚无位置，后续由库存操作同时提交实例与放置记录。
+[ItemCatalog](src/main/java/io/github/nanamimanatsu/mceft/catalog/ItemCatalog.java) 提供 `latest(key)` 与 `find(key, revision)`，缺失时返回空 Optional。`create(key, quantity, chargePercent)` 使用最新修订、随机 UUID 和初始版本 0 创建实例。数量必须显式提供，电量用 OptionalInt 表示。未知键或非法数量会抛出 IllegalArgumentException。新实例尚无位置，由 Inventory.add同时提交实例与放置记录。
 
 执行 `./gradlew test --tests "*ItemCatalogTest" --rerun` 可单独验证配置读取与实例创建。目录加载不依赖玩家登录。
 
