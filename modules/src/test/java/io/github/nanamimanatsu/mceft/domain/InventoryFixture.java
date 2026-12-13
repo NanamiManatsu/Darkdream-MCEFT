@@ -10,22 +10,22 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.*;
 
-class InventoryFixture {
-    static UUID id(int n) { return new UUID(0, n); }
-    static RootId root(int n) { return new RootId(id(n)); }
-    static final UUID A = id(1), B = id(2), RAID = id(3), PA = id(4), PB = id(5);
-    static final RootId HOME = root(6), AWAY = root(7), LEFT = root(8), RIGHT = root(9),
+public class InventoryFixture {
+    protected static UUID id(int n) { return new UUID(0, n); }
+    protected static RootId root(int n) { return new RootId(id(n)); }
+    protected static final UUID A = id(1), B = id(2), RAID = id(3), PA = id(4), PB = id(5);
+    protected static final RootId HOME = root(6), AWAY = root(7), LEFT = root(8), RIGHT = root(9),
             FLOOR = root(10), OTHER = root(11);
-    static final ItemId BAG = new ItemId(id(12)), CELL = new ItemId(id(13));
-    static final Layout AREA = new Layout(Map.of("main", new Size(4, 3), "wide", new Size(3, 2)), Set.of());
-    Inventory inv;
-    ItemCatalog catalog;
+    protected static final ItemId BAG = new ItemId(id(12)), CELL = new ItemId(id(13));
+    protected static final Layout AREA = new Layout(Map.of("main", new Size(4, 3), "wide", new Size(3, 2)), Set.of());
+    protected Inventory inv;
+    protected ItemCatalog catalog;
 
-    static Placement.Grid grid(int x, int y) {
+    protected static Placement.Grid grid(int x, int y) {
         return new Placement.Grid("main", x, y, Placement.Rotation.NORMAL);
     }
 
-    static Placement bag(Parent parent) { return new Placement(BAG, parent, grid(0, 0)); }
+    protected static Placement bag(Parent parent) { return new Placement(BAG, parent, grid(0, 0)); }
 
     @BeforeEach
     void prepare(@TempDir Path dir) throws IOException {
@@ -47,7 +47,7 @@ class InventoryFixture {
                 OptionalInt.of(72), 0), BAG, grid(0, 0), 1);
     }
 
-    void drop() {
+    protected void drop() {
         inv.transfer(A, bag(LEFT), Map.of(HOME, 2L, LEFT, 0L));
         inv.move(A, bag(FLOOR), Map.of(LEFT, 1L, FLOOR, 0L));
     }
