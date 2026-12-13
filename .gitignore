@@ -5,6 +5,7 @@
 build/
 out/
 run/
+/modules/runs/
 logs/
 world/
 world_nether/
