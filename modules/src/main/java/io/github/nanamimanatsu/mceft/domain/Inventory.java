@@ -138,6 +138,21 @@ public final class Inventory {
         return ids;
     }
 
+    /** Deduct resource units or server-assessed wear without resetting the other instance fields. */
+    public synchronized void spend(UUID profile, ItemId id, int units, int wear, long version) {
+        var parent = state.placementOf(id).parent();
+        authorize(profile, parent, parent, false);
+        var current = state.item(id);
+        if (units < 0 || wear < 0 || (units == 0 && wear == 0) || units > current.remaining()
+                || wear > current.durability() || (current.template().maxDurability() > 0 && current.durability() == 0)) {
+            throw new IllegalArgumentException("Invalid resource or wear amount");
+        }
+        var edit = new Edit(Map.of(state.rootOf(id).id(), version), parent);
+        edit.items.put(id, new ItemInstance(id, current.template(), current.quantity(), current.chargePercent(),
+                Math.incrementExact(current.version()), current.remaining() - units, current.durability() - wear));
+        edit.commit();
+    }
+
     private final class Edit {
         final Map<ItemId, ItemInstance> items = new HashMap<>(state.items());
         final Map<ItemId, Placement> places = new HashMap<>(state.placements());
@@ -165,7 +180,7 @@ public final class Inventory {
 
         void quantity(ItemInstance item, int value) {
             items.put(item.id(), new ItemInstance(item.id(), item.template(), value, item.chargePercent(),
-                    Math.incrementExact(item.version())));
+                    Math.incrementExact(item.version()), item.remaining(), item.durability()));
         }
 
         void commit() {

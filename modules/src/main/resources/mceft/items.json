@@ -16,5 +16,11 @@
     "size": {"width": 1, "height": 1}, "weightGrams": 5,
     "maxStack": 10, "rotatable": false,
     "layout": {"grids": {}, "slots": []}
+  },
+  {
+    "key": "mceft:flask", "revision": 1,
+    "size": {"width": 1, "height": 2}, "weightGrams": 600,
+    "maxStack": 1, "rotatable": true, "capacity": 60, "maxDurability": 100,
+    "layout": {"grids": {}, "slots": []}
   }
 ]

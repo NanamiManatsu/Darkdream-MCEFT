@@ -7,13 +7,25 @@ import java.util.UUID;
 final class StashInbox {
     private UUID pending;
     private View view;
+    private boolean screen;
+
+    boolean showing() { return screen; }
+    View view() { return view; }
+
+    StashChannel.Request openScreen() {
+        screen = true;
+        return begin("enter");
+    }
 
     StashChannel.Request begin(String command) {
         if (view == null && !"enter".equals(command)) throw new IllegalStateException("Enter first");
         pending = UUID.randomUUID();
         var request = new StashChannel.Request(pending, view == null ? new UUID(0, 0) : view.session(),
                 view == null ? -1 : view.version(), command);
-        if ("leave".equals(command)) view = null;
+        if ("leave".equals(command)) {
+            screen = false;
+            view = null;
+        }
         return request;
     }
 
@@ -21,10 +33,12 @@ final class StashInbox {
         if (!response.request().equals(pending)) return false;
         pending = null;
         view = response.reply().view();
+        if (view == null) screen = false;
         return true;
     }
 
     void clear() {
+        screen = false;
         pending = null;
         view = null;
     }

@@ -39,10 +39,10 @@ public final class Mceft {
     }
 
     private void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1").optional();
+        var registrar = event.registrar("2").optional();
         registrar.playToServer(StashChannel.Request.TYPE, StashChannel.Request.CODEC, this::request);
         registrar.playToClient(StashChannel.Response.TYPE, StashChannel.Response.CODEC, (packet, context) -> {
-            if (!INBOX.accept(packet)) return;
+            if (!INBOX.accept(packet) || INBOX.showing() || packet.reply().status().equals("closed")) return;
             var reply = packet.reply();
             var view = reply.view();
             var player = context.player();

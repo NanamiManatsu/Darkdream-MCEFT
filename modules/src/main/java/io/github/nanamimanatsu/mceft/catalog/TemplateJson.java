@@ -61,6 +61,7 @@ final class TemplateJson {
         var seen = new HashSet<String>();
         String key = null;
         int revision = 0, weight = -1, stack = 0;
+        int capacity = 0, durability = 0;
         boolean rotatable = false;
         Size size = null;
         Layout layout = null;
@@ -75,6 +76,8 @@ final class TemplateJson {
                 case "size" -> size = size();
                 case "weightGrams" -> weight = number(0);
                 case "maxStack" -> stack = number(1);
+                case "capacity" -> capacity = number(1);
+                case "maxDurability" -> durability = number(1);
                 case "rotatable" -> {
                     expect(JsonToken.BOOLEAN);
                     rotatable = json.nextBoolean();
@@ -86,7 +89,7 @@ final class TemplateJson {
         for (String name : List.of("key", "revision", "size", "weightGrams", "maxStack", "rotatable", "layout")) {
             if (!seen.contains(name)) throw new IllegalArgumentException("Missing " + name);
         }
-        var item = new ItemTemplate(key, revision, size, weight, stack, rotatable, layout);
+        var item = new ItemTemplate(key, revision, size, weight, stack, rotatable, layout, capacity, durability);
         json.endObject();
         return item;
     }
