@@ -14,7 +14,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'net.neoforged:neoforge:21.1.250'
+    implementation "net.neoforged:neoforge:${neoForgeVersion}"
 }
 
 runs {
@@ -40,8 +40,9 @@ tasks.withType(JavaCompile).configureEach {
 
 processResources {
     inputs.property 'version', project.version
+    inputs.property 'neoForgeVersion', neoForgeVersion
     filesMatching('META-INF/neoforge.mods.toml') {
-        expand(version: project.version)
+        expand(version: project.version, neoForgeVersion: neoForgeVersion)
     }
 }
 
@@ -54,6 +55,7 @@ def verifyModJar = tasks.register('verifyModJar') {
     group = 'verification'
     inputs.file(modJar)
     inputs.property('modVersion', project.version)
+    inputs.property('neoForgeVersion', neoForgeVersion)
     doLast {
         new java.util.zip.ZipFile(modJar.get().asFile).withCloseable { zip ->
             def metadata = zip.getEntry('META-INF/neoforge.mods.toml')
@@ -61,6 +63,9 @@ def verifyModJar = tasks.register('verifyModJar') {
                 throw new GradleException('Missing MCEFT metadata or entry point')
             }
             def toml = zip.getInputStream(metadata).getText('UTF-8')
+            if (!toml.contains("versionRange=\"[${inputs.properties.neoForgeVersion},21.2)\"")) {
+                throw new GradleException('Unexpected NeoForge version range')
+            }
             if (!toml.contains('modId="mceft"') || !toml.contains("version=\"${inputs.properties.modVersion}\"")) {
                 throw new GradleException('Unexpected MCEFT ID or version')
             }
