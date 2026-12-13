@@ -1,0 +1,31 @@
+package io.github.nanamimanatsu.mceft;
+
+import io.github.nanamimanatsu.mceft.storage.StashService.View;
+import java.util.UUID;
+
+/** Client main thread. Only the latest request may change the displayed session. */
+final class StashInbox {
+    private UUID pending;
+    private View view;
+
+    StashChannel.Request begin(String command) {
+        if (view == null && !"enter".equals(command)) throw new IllegalStateException("Enter first");
+        pending = UUID.randomUUID();
+        var request = new StashChannel.Request(pending, view == null ? new UUID(0, 0) : view.session(),
+                view == null ? -1 : view.version(), command);
+        if ("leave".equals(command)) view = null;
+        return request;
+    }
+
+    boolean accept(StashChannel.Response response) {
+        if (!response.request().equals(pending)) return false;
+        pending = null;
+        view = response.reply().view();
+        return true;
+    }
+
+    void clear() {
+        pending = null;
+        view = null;
+    }
+}

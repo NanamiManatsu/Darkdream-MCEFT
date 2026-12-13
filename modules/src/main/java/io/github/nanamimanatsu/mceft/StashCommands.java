@@ -1,0 +1,41 @@
+package io.github.nanamimanatsu.mceft;
+
+import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.client.Minecraft;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+@EventBusSubscriber(modid = Mceft.ID, value = Dist.CLIENT)
+public final class StashCommands {
+    @SubscribeEvent
+    public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        Mceft.INBOX.clear();
+    }
+
+    @SubscribeEvent
+    public static void register(RegisterClientCommandsEvent event) {
+        var connection = Minecraft.getInstance().getConnection();
+        if (connection == null || !connection.hasChannel(StashChannel.Request.TYPE)
+                || !connection.hasChannel(StashChannel.Response.TYPE)) return;
+        event.getDispatcher().register(Commands.literal("mceft")
+                .then(Commands.argument("operation", StringArgumentType.greedyString()).executes(ctx -> {
+                    String command = StringArgumentType.getString(ctx, "operation").trim();
+                    if (command.length() > StashChannel.COMMAND_LIMIT) return 0;
+                    try {
+                        PacketDistributor.sendToServer(Mceft.INBOX.begin(command));
+                        return 1;
+                    } catch (IllegalStateException ex) {
+                        ctx.getSource().sendFailure(Component.literal("请先执行 /mceft enter"));
+                        return 0;
+                    }
+                })));
+    }
+
+    private StashCommands() {}
+}

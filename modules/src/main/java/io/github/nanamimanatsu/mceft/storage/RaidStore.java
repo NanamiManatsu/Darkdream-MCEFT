@@ -70,6 +70,17 @@ public final class RaidStore implements AutoCloseable {
         return snapshot;
     }
 
+    // Only the preparation service owns a standalone, single-profile store.
+    synchronized void saveStash(InventorySnapshot previous, InventorySnapshot next) throws IOException {
+        if (snapshot() != previous || !previous.sessions().isEmpty() || previous.profiles().size() != 1
+                || previous.roots().size() != 1 || !next.profiles().equals(previous.profiles())
+                || !next.sessions().isEmpty() || !next.roots().keySet().equals(previous.roots().keySet())) {
+            throw new IllegalStateException("Not the current standalone stash");
+        }
+        file.write(next, receipts);
+        snapshot = next;
+    }
+
     public synchronized Optional<Result> settlement(UUID session) {
         snapshot();
         return receipts.stream().filter(r -> r.request.action == Action.EXTRACT && r.request.session.equals(session))
