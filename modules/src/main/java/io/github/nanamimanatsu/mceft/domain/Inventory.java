@@ -107,6 +107,37 @@ public final class Inventory {
         throw new IllegalArgumentException("Unauthorized inventory route");
     }
 
+    /** Retire one active participation and stow all top-level items as a single change. */
+    public synchronized java.util.List<ItemId> extract(UUID profile, UUID sessionId, Map<RootId, Long> expected) {
+        var session = state.sessions().get(sessionId);
+        if (session == null || !session.profileId().equals(profile) || session.state() != Participation.State.ACTIVE) {
+            throw new IllegalArgumentException("Invalid participation");
+        }
+        var carried = state.roots().values().stream()
+                .filter(r -> r.scope().equals(new InventoryRoot.Carried(sessionId))).toList();
+        if (carried.size() != 1) throw new IllegalArgumentException("Expected one carried inventory");
+        var source = carried.getFirst().id();
+        var stash = state.profiles().stream().filter(p -> p.profileId().equals(profile))
+                .findFirst().orElseThrow().stashId();
+        var edit = new Edit(expected, source, stash);
+        var ids = state.placements().values().stream().filter(p -> p.parent().equals(source))
+                .map(Placement::item).sorted(java.util.Comparator.comparing(ItemId::value)).toList();
+        var candidate = state;
+        for (var id : ids) {
+            Placement.Grid fit = candidate.firstFit(state.item(id), stash, "main");
+            edit.places.put(id, new Placement(id, stash, fit));
+            edit.quantity(state.item(id), state.item(id).quantity());
+            candidate = new InventorySnapshot(state.profiles(), state.sessions().values(), edit.roots.values(),
+                    edit.items.values(), edit.places.values());
+        }
+        edit.roots.remove(source);
+        var sessions = new HashMap<>(state.sessions());
+        sessions.put(sessionId, new Participation(sessionId, session.raidId(), profile, Participation.State.EXTRACTED));
+        state = new InventorySnapshot(state.profiles(), sessions.values(), edit.roots.values(),
+                edit.items.values(), edit.places.values());
+        return ids;
+    }
+
     private final class Edit {
         final Map<ItemId, ItemInstance> items = new HashMap<>(state.items());
         final Map<ItemId, Placement> places = new HashMap<>(state.placements());

@@ -27,6 +27,10 @@ Set-Location modules
 
 报告位于 `build/reports/tests/test/index.html`。样例覆盖甲仓库、甲随身、地面、乙随身、乙仓库五个位置。M1.3 通过 Inventory 实际执行换手。并发争抢、版本冲突和失败回滚可用 `--tests "*InventoryTest"` 复跑。模型约束见[决策 003](../docs/decisions/003-domain.md)。
 
+## M1.4 原型存储
+
+在本目录运行 `.\gradlew.bat test --tests "*RaidStoreTest" --rerun`，用临时目录验证重新打开、拒绝覆盖、写入中断、重复结算和仓库容量不足。见[存储决策](../docs/decisions/004-checkpoint.md)。
+
 ## M1.2 服务端模板目录
 
 服务端启动时加载[物品配置](../content/README.md)，停服时清空引用。通过 `Mceft.catalog()` 读取可选目录。启动前、停服后或加载失败时目录为空，调用方应停止处理物品请求。

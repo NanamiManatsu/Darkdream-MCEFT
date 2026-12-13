@@ -15,7 +15,7 @@
 - [x] 用固定 ID 准备甲乙两个档案、两个仓库及装有电池的背包，提供[重建并复跑快照的命令](../modules/README.md)。[Issue #19](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/19)
 - [x] 在开发服加载[内置与外部 JSON 模板](../content/README.md)，验证修订查询、实例创建和错误配置隔离。[Issue #23](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/23)
 - [x] 用内存库存执行背包换手，验证并发争抢和失败回滚。[Issue #25](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/25)
-- [ ] 为原型选用可恢复的存储，记录物品归属与结算结果如何一起提交。重启后可按实例 ID 查询物品位置、父容器和最终归属。正式数据库另行评估。
+- [x] 原型使用[单进程原子存档](decisions/004-checkpoint.md)，一起提交物品归属与结算结果。[Issue #27](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/27) 重启后可按实例 ID 查询物品位置、父容器和最终归属。正式数据库另行评估。
 
 ### 验证物品转移与结算
 
