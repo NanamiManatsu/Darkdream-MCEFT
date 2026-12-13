@@ -1,0 +1,11 @@
+[
+  {
+    "key": "mceft:field_notes",
+    "revision": 1,
+    "size": {"width": 1, "height": 2},
+    "weightGrams": 85,
+    "maxStack": 1,
+    "rotatable": true,
+    "layout": {"grids": {}, "slots": []}
+  }
+]

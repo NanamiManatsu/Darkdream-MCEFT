@@ -16,7 +16,7 @@ repositories {
 dependencies {
     implementation "net.neoforged:neoforge:${neoForgeVersion}"
     testImplementation 'org.junit.jupiter:junit-jupiter-api:5.11.4'
-    testImplementation 'com.google.code.gson:gson:2.10.1'
+    implementation 'com.google.code.gson:gson:2.10.1'
     testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.11.4'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
 }
@@ -67,6 +67,9 @@ def verifyModJar = tasks.register('verifyModJar') {
     doLast {
         new java.util.zip.ZipFile(modJar.get().asFile).withCloseable { zip ->
             def metadata = zip.getEntry('META-INF/neoforge.mods.toml')
+            if (!zip.getEntry('mceft/items.json')) {
+                throw new GradleException('Missing built-in MCEFT templates')
+            }
             if (!metadata || !zip.getEntry('io/github/nanamimanatsu/mceft/Mceft.class')) {
                 throw new GradleException('Missing MCEFT metadata or entry point')
             }
