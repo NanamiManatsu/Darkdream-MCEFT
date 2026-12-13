@@ -1,0 +1,70 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.gradle.userdev' version '7.1.39'
+}
+
+group = 'io.github.nanamimanatsu.mceft'
+version = '0.1.0-SNAPSHOT'
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.cleanroommc.com' }
+}
+
+dependencies {
+    implementation 'net.neoforged:neoforge:21.1.250'
+}
+
+runs {
+    client {}
+    server { arguments.add('--nogui') }
+}
+
+// Keep the development server local without replacing an existing configuration.
+tasks.matching { it.name == 'runServer' }.configureEach {
+    standardInput = System.in
+    doFirst {
+        def config = new File(workingDir, 'server.properties')
+        if (!config.exists()) {
+            config.parentFile.mkdirs()
+            config.setText('server-ip=127.0.0.1\n', 'UTF-8')
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand(version: project.version)
+    }
+}
+
+wrapper {
+    distributionSha256Sum = '61ad310d3c7d3e5da131b76bbf22b5a4c0786e9d892dae8c1658d4b484de3caa'
+}
+
+def modJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def verifyModJar = tasks.register('verifyModJar') {
+    group = 'verification'
+    inputs.file(modJar)
+    inputs.property('modVersion', project.version)
+    doLast {
+        new java.util.zip.ZipFile(modJar.get().asFile).withCloseable { zip ->
+            def metadata = zip.getEntry('META-INF/neoforge.mods.toml')
+            if (!metadata || !zip.getEntry('io/github/nanamimanatsu/mceft/Mceft.class')) {
+                throw new GradleException('Missing MCEFT metadata or entry point')
+            }
+            def toml = zip.getInputStream(metadata).getText('UTF-8')
+            if (!toml.contains('modId="mceft"') || !toml.contains("version=\"${inputs.properties.modVersion}\"")) {
+                throw new GradleException('Unexpected MCEFT ID or version')
+            }
+        }
+    }
+}
+check.dependsOn verifyModJar
