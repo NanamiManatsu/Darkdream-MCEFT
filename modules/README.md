@@ -27,6 +27,10 @@ Set-Location modules
 
 报告位于 `build/reports/tests/test/index.html`。样例覆盖甲仓库、甲随身、地面、乙随身、乙仓库五个位置。M1.3 通过 Inventory 实际执行换手。并发争抢、版本冲突和失败回滚可用 `--tests "*InventoryTest"` 复跑。模型约束见[决策 003](../docs/decisions/003-domain.md)。
 
+## M1.5 双人恢复测试
+
+在本目录运行 `.\gradlew.bat test --tests "*RecoveryTest" --rerun`。测试只终止自己启动的临时 JVM。参见[六项场景与结果](../tests/)。
+
 ## M1.4 原型存储
 
 在本目录运行 `.\gradlew.bat test --tests "*RaidStoreTest" --rerun`，用临时目录验证重新打开、拒绝覆盖、写入中断、重复结算和仓库容量不足。见[存储决策](../docs/decisions/004-checkpoint.md)。
