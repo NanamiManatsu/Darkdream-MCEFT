@@ -10,7 +10,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.*;
-import java.util.UUID;
+import java.util.*;
+import io.github.nanamimanatsu.mceft.domain.*;
+import io.github.nanamimanatsu.mceft.storage.RaidStore;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -74,6 +76,64 @@ class StashTest {
     private static UUID item(View view, String key) {
         return view.items().stream().filter(e -> e.template().key().equals("mceft:" + key))
                 .findFirst().orElseThrow().id();
+    }
+
+    @Test void equipmentKeepsContentsAcrossSessionsAndRejectsForeignAndRepeatedRequests() throws IOException {
+        var v = seed(a);
+        var other = seed(b);
+        var bag = item(v, "canvas_pack");
+        var cell = item(v, "cell");
+        assertEquals("rejected", send(v, "equip " + cell).status());
+        assertEquals("rejected", send(v, "equip " + item(other, "canvas_pack")).status());
+        assertEquals("rejected", send(v, "unequip " + bag).status());
+        var loaded = send(v, "move " + cell + " " + bag + " side 0 0 0").view();
+        var worn = send(loaded, "equip " + bag).view();
+        assertEquals(loaded.version()+1, worn.version());
+        assertEquals("stale", send(loaded, "equip " + bag).status());
+        assertEquals("rejected", send(worn, "equip " + bag).status());
+        for (String key : List.of("field_rig", "safe_case")) worn = send(worn, "equip " + item(worn, key)).view();
+        assertEquals(Set.of("bag", "rig", "secure"), worn.items().stream().map(StashService.Entry::slot)
+                .filter(Objects::nonNull).collect(java.util.stream.Collectors.toSet()));
+        service.disconnect(a);
+        assertEquals(worn.items(), enter(a).items());
+        assertEquals(other, enter(b));
+        service.close();
+        service = new StashService(dir, catalog);
+        var restored = enter(a);
+        assertEquals(worn.items(), restored.items());
+        var returned = send(restored, "unequip " + bag).view();
+        assertEquals("stale", send(restored, "unequip " + bag).status());
+        assertTrue(returned.items().stream().anyMatch(i -> bag.equals(i.id()) && i.grid()!=null && i.container()==null));
+        assertTrue(returned.items().stream().anyMatch(i -> cell.equals(i.id()) && bag.equals(i.container())
+                && i.grid().name().equals("side")));
+        assertEquals(v.items().size(), returned.items().size());
+    }
+
+    @Test void legacyGridUpgradesWithoutOverwritingOccupiedSlotOrFullStash() throws IOException {
+        var profile = new PlayerProfile(UUID.randomUUID(), a, new Parent.RootId(UUID.randomUUID()));
+        var root = new InventoryRoot(profile.stashId(), new InventoryRoot.Stash(profile.profileId()),
+                new Layout(Map.of("main", new Size(4,3)), Set.of()), 9);
+        var first = catalog.create("mceft:canvas_pack", 1, OptionalInt.empty());
+        var second = catalog.create("mceft:canvas_pack", 1, OptionalInt.empty());
+        var bead = catalog.create("mceft:ceramic_bead", 1, OptionalInt.empty());
+        var initial = new InventorySnapshot(List.of(profile), List.of(), List.of(root), List.of(first, second, bead),
+                List.of(new Placement(first.id(), root.id(), new Placement.Grid("main",0,0,Placement.Rotation.NORMAL)),
+                        new Placement(second.id(), root.id(), new Placement.Grid("main",2,0,Placement.Rotation.NORMAL)),
+                        new Placement(bead.id(), first.id(), new Placement.Grid("main",0,0,Placement.Rotation.NORMAL))));
+        Files.createDirectories(dir);
+        try (var store = RaidStore.create(dir.resolve(a.toString()), initial)) {
+            assertTrue(store.snapshot().root(root.id()).layout().slots().isEmpty());
+        }
+        var worn = send(enter(a), "equip " + first.id().value()).view();
+        assertEquals(10, worn.version());
+        assertEquals(new Size(4,3), worn.layout().grids().get("main"));
+        assertEquals("rejected", send(worn, "equip " + second.id().value()).status());
+        var blocked = send(worn, "move " + bead.id().value() + " root main 1 1 0").view();
+        assertEquals(11, blocked.version());
+        assertEquals("rejected", send(blocked, "unequip " + first.id().value()).status());
+        assertEquals(blocked, enter(a));
+        service.disconnect(a);
+        assertEquals(blocked.items(), enter(a).items());
     }
 
     @Test void explicitEntryOnly() throws IOException {
@@ -156,7 +216,7 @@ class StashTest {
         assertEquals(v.version() + 1, rotated.version());
         String split = "split " + stack + " root main 0 0 0 3";
         var parts = send(rotated, split).view();
-        assertEquals(5, parts.items().size());
+        assertEquals(7, parts.items().size());
         assertEquals("stale", send(rotated, split).status());
         var part = parts.items().stream().filter(e -> e.quantity() == 3).findFirst().orElseThrow();
         var merged = send(parts, "merge " + part.id() + " " + stack).view();
@@ -198,7 +258,8 @@ class StashTest {
         try {
             StashChannel.Request.CODEC.encode(bytes, request);
             assertEquals(request, StashChannel.Request.CODEC.decode(bytes));
-            var response = new StashChannel.Response(request.request(), new StashService.Reply("opened", seed(a)));
+            var sample = seed(a);
+            var response = new StashChannel.Response(request.request(), send(sample, "equip " + item(sample, "canvas_pack")));
             StashChannel.Response.CODEC.encode(bytes, response);
             var decoded = StashChannel.Response.CODEC.decode(bytes);
             assertEquals(response, decoded);

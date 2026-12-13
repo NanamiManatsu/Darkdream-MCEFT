@@ -9,6 +9,9 @@ final class StashInbox {
     private View view;
     private boolean screen;
 
+    private String status = "";
+    boolean waiting() { return pending != null; }
+    String status() { return status; }
     boolean showing() { return screen; }
     View view() { return view; }
 
@@ -32,6 +35,7 @@ final class StashInbox {
     boolean accept(StashChannel.Response response) {
         if (!response.request().equals(pending)) return false;
         pending = null;
+        status = response.reply().status();
         view = response.reply().view();
         if (view == null) screen = false;
         return true;

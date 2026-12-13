@@ -2,6 +2,7 @@ package io.github.nanamimanatsu.mceft;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.nanamimanatsu.mceft.domain.Placement;
+import io.github.nanamimanatsu.mceft.storage.StashService;
 import io.github.nanamimanatsu.mceft.storage.StashService.Entry;
 import io.github.nanamimanatsu.mceft.storage.StashService.View;
 import net.minecraft.client.gui.GuiGraphics;
@@ -14,7 +15,7 @@ import java.util.*;
 
 import static io.github.nanamimanatsu.mceft.StashLayout.*;
 
-/** Equipment and quick slots are visual previews. Only a server snapshot supplies items. */
+/** Server snapshots supply the stash and equipped containers. */
 final class StashScreen extends Screen {
     private static final int WHITE = 0xffe1e7e8, DIM = 0xff92a5ad, EDGE = 0xff3c464a;
     private static final int GOLD = 0xffecce6a, BLUE = 0xff8fd3ea;
@@ -24,8 +25,8 @@ final class StashScreen extends Screen {
     private static final String[] FILTERS = {"▦","◇","◈","✚","◐","⚡","◆","▣","▥","☰","✦","◉","⌖","✧","✓"};
     private static final String[] HOTKEYS = {"G","Mb5","1","2","3","4","5","6","7","8","9","0"};
     private static final String[] FOOT = {"角色","商人","市场","预设","手册","消息","调查","扩展"};
-    // The stash snapshot has no equipped containers. Never infer equipment from stored items.
-    private final ContainerPanel panel = ContainerPanel.measure(0, 0, 0);
+    private final Map<String, Entry> equipped = new HashMap<>();
+    private ContainerPanel panel = ContainerPanel.measure(0, 0, 0);
     private StashLayout layout;
     private int scroll, equipmentScroll;
     private UUID selected;
@@ -65,13 +66,23 @@ final class StashScreen extends Screen {
         if (view == last) return;
         firstClick = null;
         last = view;
-        items = view.items().stream().filter(i -> i.container() == null && i.grid().name().equals("main"))
+        items = view.items().stream().filter(i -> i.container() == null && i.slot() == null && i.grid().name().equals("main"))
                 .sorted(Comparator.comparingInt((Entry i) -> i.grid().y()).thenComparingInt(i -> i.grid().x())).toList();
-        if (items.stream().noneMatch(i -> i.id().equals(selected))) selected = null;
+        equipped.clear();
+        for (var i : view.items()) if (i.slot() != null) equipped.put(i.slot(), i);
+        panel = ContainerPanel.measure(gridHeight("rig"), gridHeight("bag"), gridHeight("secure"));
+        equipmentScroll = Math.min(equipmentScroll, maxEquipmentScroll());
+        if (view.items().stream().noneMatch(i -> i.id().equals(selected))) selected = null;
         scroll = Math.min(scroll, maxScroll());
     }
 
     private Entry at(int x, int y) {
+        if (x >= 656 && x < 784 && y >= 50 && y < layout.bottom()) {
+            int rowY = y + equipmentScroll - 20;
+            if (rowY >= panel.rig() && rowY < panel.rig()+128) return equipped.get("rig");
+            if (rowY >= panel.bag() && rowY < panel.bag()+128) return equipped.get("bag");
+            if (rowY >= panel.secure() && rowY < panel.secure()+128) return equipped.get("secure");
+        }
         if (!layout.inside(x, y)) return null;
         int col = (x - X) / CELL, row = (y - Y + scroll) / CELL;
         for (var i : items) {
@@ -86,6 +97,11 @@ final class StashScreen extends Screen {
         int x = layout.x(mx), y = layout.y(my);
         if (button != 0 && button != 1) return false;
         if (selected != null) {
+            int actionY = layout.height()/2+86;
+            if (!contents && button == 0 && x >= 876 && x < 1044 && y >= actionY && y < actionY+34) {
+                last.items().stream().filter(i -> i.id().equals(selected)).findFirst().ifPresent(this::toggle);
+                return true;
+            }
             if (button == 0 && x >= closeX && x < closeX+32 && y >= closeY && y < closeY+26) onClose();
             return true;
         }
@@ -107,6 +123,12 @@ final class StashScreen extends Screen {
         }
         selected = hit.id();
         return true;
+    }
+
+    private void toggle(Entry i) {
+        if (Mceft.INBOX.waiting() || StashService.equipmentSlot(i.template()) == null) return;
+        PacketDistributor.sendToServer(Mceft.INBOX.begin((i.slot() == null ? "equip " : "unequip ") + i.id()));
+        selected = null;
     }
 
     private int maxScroll() { return Math.max(0, last.layout().grids().get("main").height()*CELL - layout.gridHeight()); }
@@ -138,6 +160,8 @@ final class StashScreen extends Screen {
 
     private String name(Entry i) {
         return switch (i.template().key()) {
+            case "mceft:field_rig" -> "分袋胸挂";
+            case "mceft:safe_case" -> "便携安全箱";
             case "mceft:canvas_pack" -> "帆布背包";
             case "mceft:cell" -> "便携电池";
             case "mceft:ceramic_bead" -> "陶珠";
@@ -190,8 +214,11 @@ final class StashScreen extends Screen {
         var hover = selected == null ? at(x,y) : null;
         stash(g,hover);
         chrome(g, x >= 1740 && y < 44);
+        if (Mceft.INBOX.status().equals("rejected") || Mceft.INBOX.status().equals("stale")) {
+            text(g,"操作未完成，请检查槽位或仓库空间",650,55,1.7f,0xffffbd85);
+        }
         if (selected != null) {
-            items.stream().filter(i -> i.id().equals(selected)).findFirst().ifPresent(i -> {
+            view.items().stream().filter(i -> i.id().equals(selected)).findFirst().ifPresent(i -> {
                 if (contents) containerWindow(g,i);
                 else detail(g,i);
             });
@@ -347,7 +374,7 @@ final class StashScreen extends Screen {
         clip(g,623,50,590,layout.bottom()-50);
         g.pose().pushPose();
         g.pose().translate(0,-equipmentScroll,0);
-        slot(g,656,panel.rig(),128,128,"战术胸挂","leather_chestplate");
+        equipmentRow(g,"rig",panel.rig(),"战术胸挂","leather_chestplate");
         int pockets = panel.pockets(), y = pockets + 20;
         header(g,656,pockets,128,"口袋",false);
         for (int j=0;j<4;j++) cells(g,656+j*70,y,1,j==1||j==2?2:1);
@@ -357,8 +384,8 @@ final class StashScreen extends Screen {
             g.fill(x,y,x+65,y+65,0xff101417);
             text(g,"SPEC",x+11,y+27,1.8f,0xff50595c);
         }
-        slot(g,656,panel.bag(),128,128,"背包","bundle");
-        slot(g,656,panel.secure(),128,128,"安全箱","chest_minecart");
+        equipmentRow(g,"bag",panel.bag(),"背包","bundle");
+        equipmentRow(g,"secure",panel.secure(),"安全箱","chest_minecart");
         g.pose().popPose();
         g.disableScissor();
         if (maxEquipmentScroll() > 0) bar(g,1217,51,layout.bottom()-53,equipmentScroll,maxEquipmentScroll());
@@ -404,7 +431,7 @@ final class StashScreen extends Screen {
 
     private void drawItem(GuiGraphics g, Entry i, int x, int y, int w, int h, boolean hover) {
         int color = switch (i.template().key()) {
-            case "mceft:canvas_pack" -> 0xff352940;
+            case "mceft:field_rig", "mceft:safe_case", "mceft:canvas_pack" -> 0xff352940;
             case "mceft:flask" -> 0xff27434d;
             case "mceft:cell" -> 0xff4e482d;
             default -> 0xff353a3e;
@@ -416,7 +443,7 @@ final class StashScreen extends Screen {
         }
         g.pose().pushPose();
         g.pose().translate(x+w/2,y+h/2,0);
-        if (i.grid().rotation()==Placement.Rotation.QUARTER_TURN) {
+        if (i.grid()!=null && i.grid().rotation()==Placement.Rotation.QUARTER_TURN) {
             g.pose().mulPose(com.mojang.math.Axis.ZP.rotationDegrees(90));
         }
         StashIcons.draw(g,i.template(),-side/2,-side/2,side);
@@ -430,12 +457,59 @@ final class StashScreen extends Screen {
         }
     }
 
-    private void containerWindow(GuiGraphics g, Entry bag) {
+    private record GridPreview(Entry item) {
+        int width() {
+            return item.template().layout().grids().values().stream().mapToInt(s -> s.width()*CELL+7).sum()-7;
+        }
+        int height() {
+            return item.template().layout().grids().values().stream().mapToInt(s -> s.height()*CELL).max().orElseThrow();
+        }
+        float scale() { return Math.min(1f, 414f/width()); }
+    }
+
+    private int gridHeight(String key) {
+        if (!equipped.containsKey(key)) return 0;
+        var grid = new GridPreview(equipped.get(key));
+        return Math.round(grid.height()*grid.scale());
+    }
+
+    private void equipmentRow(GuiGraphics g, String key, int y, String label, String ghost) {
+        var item = equipped.get(key);
+        if (item == null) {
+            slot(g,656,y,128,128,label,ghost);
+            return;
+        }
+        header(g,656,y,128,label,true);
+        drawItem(g,item,656,y+20,128,128,firstClick != null && firstClick.id().equals(item.id()));
+        var grid = new GridPreview(item);
+        g.pose().pushPose();
+        g.pose().translate(791,y+20,0);
+        g.pose().scale(grid.scale(),grid.scale(),1);
+        drawContents(g,grid);
+        g.pose().popPose();
+    }
+
+    private void drawContents(GuiGraphics g, GridPreview grid) {
+        var bag = grid.item();
         var grids = bag.template().layout().grids();
         var keys = grids.keySet().stream().sorted(Comparator
                 .comparing((String k) -> !k.equals("main")).thenComparing(k -> k)).toList();
-        int width = keys.stream().mapToInt(k -> grids.get(k).width()*CELL+7).sum()-7;
-        int height = grids.values().stream().mapToInt(s -> s.height()*CELL).max().orElseThrow();
+        int offset = 0;
+        for (String key : keys) {
+            var area = grids.get(key);
+            cells(g,offset,0,area.width(),area.height());
+            for (var child : last.items()) {
+                if (bag.id().equals(child.container()) && child.grid().name().equals(key)) {
+                    drawAt(g,child,offset,0,false);
+                }
+            }
+            offset += area.width()*CELL+7;
+        }
+    }
+
+    private void containerWindow(GuiGraphics g, Entry bag) {
+        var grid = new GridPreview(bag);
+        int width = grid.width(), height = grid.height();
         float scale = Math.min(1f, Math.min((WIDTH-64f)/width, (layout.height()-96f)/height));
         int w = Math.max(220, Math.round(width*scale)+12), h = Math.round(height*scale)+38;
         int x = (WIDTH-w)/2, y = (layout.height()-h)/2;
@@ -450,17 +524,7 @@ final class StashScreen extends Screen {
         g.pose().pushPose();
         g.pose().translate((WIDTH-width*scale)/2,y+32,0);
         g.pose().scale(scale,scale,1);
-        int offset = 0;
-        for (String key : keys) {
-            var area = grids.get(key);
-            cells(g,offset,0,area.width(),area.height());
-            for (var child : last.items()) {
-                if (bag.id().equals(child.container()) && child.grid().name().equals(key)) {
-                    drawAt(g,child,offset,0,false);
-                }
-            }
-            offset += area.width()*CELL+7;
-        }
+        drawContents(g,grid);
         g.pose().popPose();
     }
 
@@ -478,6 +542,10 @@ final class StashScreen extends Screen {
         right(g,String.format(Locale.ROOT,"%.3f kg",t.weightGrams()*(double)i.quantity()/1000),1342,y+35,1.8f,WHITE);
         StashIcons.draw(g,t,818,y+38,284);
         g.fill(562,y+340,1358,y+383,0xff1c2022);
+        if (StashService.equipmentSlot(t) != null) {
+            g.fill(876,y+344,1044,y+378,0xff285463);
+            text(g,i.slot()==null ? "装备" : "卸下回仓",924,y+352,2f,WHITE);
+        }
         text(g,"物品检视",582,y+354,1.8f,WHITE);
         right(g,"ESC   返回",1338,y+354,1.7f,DIM);
         row(g,580,y+400,"占用尺寸",t.size().width()+" × "+t.size().height());

@@ -22,5 +22,17 @@
     "size": {"width": 1, "height": 2}, "weightGrams": 600,
     "maxStack": 1, "rotatable": true, "capacity": 60, "maxDurability": 100,
     "layout": {"grids": {}, "slots": []}
+  },
+  {
+    "key": "mceft:field_rig", "revision": 1,
+    "size": {"width": 3, "height": 2}, "weightGrams": 850,
+    "maxStack": 1, "rotatable": true,
+    "layout": {"grids": {"main": {"width": 2, "height": 2}, "left": {"width": 1, "height": 2}, "right": {"width": 1, "height": 2}}, "slots": []}
+  },
+  {
+    "key": "mceft:safe_case", "revision": 1,
+    "size": {"width": 2, "height": 2}, "weightGrams": 500,
+    "maxStack": 1, "rotatable": true,
+    "layout": {"grids": {"main": {"width": 3, "height": 3}}, "slots": []}
   }
 ]
