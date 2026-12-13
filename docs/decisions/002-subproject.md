@@ -1,6 +1,6 @@
 # 002 · 整合包接入与主项目边界
 
-2026-12-13 · 已确定 · [Issue #9](https://github.com/NanamiManatsu/Darkdream-MCEFT/issues/9)
+2026-12-13 · 已确定 · [Issue #9](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/9)
 
 ## 已确认的定位
 

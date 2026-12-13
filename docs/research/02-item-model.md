@@ -1,6 +1,6 @@
 # 预研 02 · 物品实例、网格与玩家档案
 
-2026-12-13 · [研究任务 #17](https://github.com/NanamiManatsu/Darkdream-MCEFT/issues/17) · SPT5 服务端静态分析
+2026-12-13 · [研究任务 #17](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/17) · SPT5 服务端静态分析
 
 **背包换了主人，电池需要改哪些字段？** 在这份参考实现中，电池只需继续指向背包。跨库存时还要把整棵子树从一份物品列表迁入另一份。MCEFT 若采用统一实例表，可只移动背包的父关系，沿父链推导电池的归属。前两句是源码观察，最后一句是[候选设计](../architecture/m1-inventory.md)。
 

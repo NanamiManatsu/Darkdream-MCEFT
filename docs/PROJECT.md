@@ -1,6 +1,6 @@
 # MCEFT 项目方案
 
-2026-12-13 · 工程基线 [PR #12](https://github.com/NanamiManatsu/Darkdream-MCEFT/pull/12) · 当前处于基础工程验证阶段
+2026-12-13 · 工程基线 [PR #12](https://github.com/NanamiManatsu/Nightmare-MCEFT/pull/12) · 当前处于基础工程验证阶段
 
 MCEFT 是「魔法少女的暗梦无归」下属的硬核搜打撤小游戏。玩家要决定带多少物资出发、有限的背包空间留给什么，以及何时放弃继续搜索，带着已有收获撤离。当前最小模组已在开发服务端加载，玩法尚未实现。
 

@@ -5,8 +5,8 @@ license="All Rights Reserved"
 [[mods]]
 modId="mceft"
 version="${version}"
-displayName="Darkdream MCEFT"
-description="Darkdream extraction minigame"
+displayName="Nightmare-MCEFT"
+description="Nightmare extraction minigame"
 
 [[dependencies.mceft]]
 modId="neoforge"
