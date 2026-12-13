@@ -3,6 +3,7 @@
 
 ## 常用入口
 
+- [项目方案](docs/PROJECT.md) · 玩法定位、主项目边界、工程现状和下一步
 - [开发目标清单](docs/ROADMAP.md) · 短期双人原型、长期联机玩法与发布验收
 - [协作规则](AGENTS.md) · Issue 认领、开发验证、PR 与发布流程
 - [合并记录](CHANGELOG.md) · 按日期查找已合入主分支的变更
@@ -23,4 +24,4 @@
 
 ## 从这里开始
 
-阅读[物品、战局与档案预研](docs/research/01-inventory-raid.md)，再查看[双人验收场景](tests/)。已确定的方案见[技术决策](docs/decisions/)。
+首次参与请先看[项目方案](docs/PROJECT.md)。搭建环境请看[工程说明](modules/)，设计原型请看[物品与档案预研](docs/research/01-inventory-raid.md)及[双人验收场景](tests/)。
