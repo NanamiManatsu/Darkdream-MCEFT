@@ -15,6 +15,36 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StashTest {
+    @Test void doubleClickRequiresSameContainerWithinWindow() {
+        var id = UUID.randomUUID();
+        var first = new StashLayout.Click(id, 100);
+        assertFalse(first.follows(null));
+        assertTrue(new StashLayout.Click(id, 400).follows(first));
+        assertFalse(new StashLayout.Click(id, 401).follows(first));
+        assertFalse(new StashLayout.Click(UUID.randomUUID(), 200).follows(first));
+    }
+
+    @Test void unequippedContainersCollapseWithoutReservingGridSpace() {
+        var empty = StashLayout.ContainerPanel.measure(0, 0, 0);
+        assertEquals(24, empty.pockets() - empty.rig() - 148);
+        assertEquals(24, empty.secure() - empty.bag() - 148);
+        assertTrue(empty.bottom() <= StashLayout.fit(1440, 810).bottom());
+        var full = StashLayout.ContainerPanel.measure(259, 315, 189);
+        assertEquals(131, full.pockets() - empty.pockets());
+        assertEquals(131 + 187, full.secure() - empty.secure());
+        assertEquals(131 + 187 + 61, full.bottom() - empty.bottom());
+    }
+
+    @Test void fitUsesBothAxesAndKeepsGridClipped() {
+        for (int[] wh : new int[][]{{960,540}, {480,300}, {1280,540}, {320,200}}) {
+            var l = StashLayout.fit(wh[0], wh[1]);
+            assertTrue(l.screenX(1920) <= wh[0] && l.screenY(l.height()) <= wh[1]);
+            assertTrue(l.inside(l.x(l.screenX(1300)), l.y(l.screenY(135))));
+            assertFalse(l.inside(1895, 140));
+            assertFalse(l.inside(1300, l.bottom()));
+        }
+    }
+
     @TempDir Path temp;
     private final UUID a = UUID.randomUUID(), b = UUID.randomUUID();
     private StashService service;
@@ -58,6 +88,34 @@ class StashTest {
         assertNull(send(v, "list").view());
     }
 
+    @Test void readsOldCheckpointWithoutStateFields() throws Exception {
+        enter(a);
+        service.disconnect(a);
+        Path file = dir.resolve(a.toString()).resolve("inventory.v1");
+        var lines = Files.readAllLines(file);
+        var data = com.google.gson.JsonParser.parseString(lines.getFirst()).getAsJsonObject();
+        String root = data.getAsJsonArray("roots").get(0).getAsJsonObject().get("id").toString();
+        var id = UUID.randomUUID();
+        data.getAsJsonArray("items").add(com.google.gson.JsonParser.parseString("""
+                {"id":{"value":"%s"},"template":{"key":"mceft:cell","revision":1,
+                "size":{"width":1,"height":2},"weightGrams":180,"maxStack":1,"rotatable":false,
+                "layout":{"grids":{},"slots":[]}},"quantity":1,"chargePercent":72,"version":0}
+                """.formatted(id)));
+        data.getAsJsonArray("placements").add(com.google.gson.JsonParser.parseString("""
+                {"item":{"value":"%s"},"parent":{"kind":"RootId","value":"%s"},
+                "position":{"kind":"Grid","name":"main","x":0,"y":0,"rotation":"NORMAL"}}
+                """.formatted(id, com.google.gson.JsonParser.parseString(root).getAsJsonObject().get("value").getAsString())));
+        String body = data + "\n" + lines.get(1);
+        byte[] bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        Files.writeString(file, body + "\n" + java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(bytes)));
+        var cell = enter(a).items().getFirst();
+        assertEquals(id, cell.id());
+        assertEquals(72, cell.charge());
+        assertEquals(0, cell.remaining());
+        assertEquals(0, cell.durability());
+    }
+
     @Test void crossPlayerAttempts() throws IOException {
         var left = seed(a);
         var right = seed(b);
@@ -98,7 +156,7 @@ class StashTest {
         assertEquals(v.version() + 1, rotated.version());
         String split = "split " + stack + " root main 0 0 0 3";
         var parts = send(rotated, split).view();
-        assertEquals(4, parts.items().size());
+        assertEquals(5, parts.items().size());
         assertEquals("stale", send(rotated, split).status());
         var part = parts.items().stream().filter(e -> e.quantity() == 3).findFirst().orElseThrow();
         var merged = send(parts, "merge " + part.id() + " " + stack).view();
@@ -106,6 +164,24 @@ class StashTest {
         assertEquals("rejected", send(merged, "move " + bag + " root main 10 12 0").status());
         assertEquals("rejected", send(merged, "split bad").status());
         assertEquals(merged, enter(a));
+    }
+
+    @Test void consumptionIsVersionedAndSurvivesMovingAndReopening() throws IOException {
+        var initial = seed(a);
+        var flask = item(initial, "flask");
+        String use = "use " + flask + " ";
+        var used = send(initial, use + 15).view();
+        assertEquals("stale", send(initial, use + 15).status());
+        for (int bad : new int[]{-1, 0, 46}) assertEquals("rejected", send(used, use + bad).status());
+        var moved = send(used, "move " + flask + " root main 7 5 90").view();
+        service.disconnect(a);
+        var restored = enter(a);
+        assertEquals(moved.items(), restored.items());
+        assertTrue(restored.items().stream().anyMatch(i -> i.id().equals(flask) && i.remaining() == 45
+                && i.durability() == 100 && i.quantity() == 1));
+        var empty = send(restored, use + 45).view();
+        assertEquals("rejected", send(empty, use + 1).status());
+        assertEquals(flask, item(empty, "flask"));
     }
 
     @Test void rejectMismatchedProfile() throws IOException {

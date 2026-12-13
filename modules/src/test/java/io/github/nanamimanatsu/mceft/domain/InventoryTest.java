@@ -6,6 +6,24 @@ import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class InventoryTest extends InventoryFixture {
+    @Test void resourceAndWearAreIndependentAndCannotBeResetByMoving() {
+        var flask = catalog.create("mceft:flask", 1, OptionalInt.empty());
+        var id = flask.id();
+        inv.add(flask, BAG, grid(1, 0), 2);
+        inv.spend(A, id, 15, 7, 3);
+        assertEquals(3, inv.snapshot().item(BAG).version());
+        inv.move(A, new Placement(id, HOME, grid(2, 0)), Map.of(HOME, 4L));
+        var before = inv.snapshot();
+        assertEquals(45, before.item(id).remaining());
+        assertEquals(93, before.item(id).durability());
+        assertThrows(IllegalArgumentException.class, () -> inv.spend(B, id, 1, 0, 5));
+        assertThrows(IllegalArgumentException.class, () -> inv.spend(A, id, 1, 94, 5));
+        assertSame(before, inv.snapshot());
+        inv.spend(A, id, 0, 93, 5);
+        assertThrows(IllegalArgumentException.class, () -> inv.spend(A, id, 1, 0, 6));
+        assertEquals(45, inv.snapshot().item(id).remaining());
+    }
+
     @Test void handoff() {
         var cell = inv.snapshot().placementOf(CELL);
         drop();

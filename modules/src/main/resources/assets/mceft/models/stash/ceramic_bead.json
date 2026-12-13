@@ -1,0 +1,15 @@
+{
+  "textures": {"a":"minecraft:block/quartz_block_side","b":"minecraft:block/light_gray_wool","c":"minecraft:block/gray_concrete","particle":"minecraft:block/quartz_block_side"},
+  "display": {"gui":{"rotation":[23,-25,0],"scale":[0.88,0.88,0.88]}},
+  "elements": [
+    {"from":[2,2,8],"to":[7,7,13],"faces":{"up":{"texture":"#b"},"down":{"texture":"#b"},"east":{"texture":"#b"},"west":{"texture":"#b"},"north":{"texture":"#b"},"south":{"texture":"#b"}}},
+    {"from":[2.5,2.4,13],"to":[6.5,6.6,13.3],"faces":{"up":{"texture":"#a"},"down":{"texture":"#a"},"east":{"texture":"#a"},"west":{"texture":"#a"},"north":{"texture":"#a"},"south":{"texture":"#a"}}},
+    {"from":[3.8,3.8,13.3],"to":[5.2,5.2,13.4],"faces":{"up":{"texture":"#c"},"down":{"texture":"#c"},"east":{"texture":"#c"},"west":{"texture":"#c"},"north":{"texture":"#c"},"south":{"texture":"#c"}}},
+    {"from":[8,2,7],"to":[13,7,12],"faces":{"up":{"texture":"#b"},"down":{"texture":"#b"},"east":{"texture":"#b"},"west":{"texture":"#b"},"north":{"texture":"#b"},"south":{"texture":"#b"}}},
+    {"from":[8.5,2.4,12],"to":[12.5,6.6,12.3],"faces":{"up":{"texture":"#a"},"down":{"texture":"#a"},"east":{"texture":"#a"},"west":{"texture":"#a"},"north":{"texture":"#a"},"south":{"texture":"#a"}}},
+    {"from":[9.8,3.8,12.3],"to":[11.2,5.2,12.4],"faces":{"up":{"texture":"#c"},"down":{"texture":"#c"},"east":{"texture":"#c"},"west":{"texture":"#c"},"north":{"texture":"#c"},"south":{"texture":"#c"}}},
+    {"from":[5,7,6],"to":[10,12,11],"faces":{"up":{"texture":"#b"},"down":{"texture":"#b"},"east":{"texture":"#b"},"west":{"texture":"#b"},"north":{"texture":"#b"},"south":{"texture":"#b"}}},
+    {"from":[5.5,7.4,11],"to":[9.5,11.6,11.3],"faces":{"up":{"texture":"#a"},"down":{"texture":"#a"},"east":{"texture":"#a"},"west":{"texture":"#a"},"north":{"texture":"#a"},"south":{"texture":"#a"}}},
+    {"from":[6.8,8.8,11.3],"to":[8.2,10.2,11.4],"faces":{"up":{"texture":"#c"},"down":{"texture":"#c"},"east":{"texture":"#c"},"west":{"texture":"#c"},"north":{"texture":"#c"},"south":{"texture":"#c"}}}
+  ]
+}

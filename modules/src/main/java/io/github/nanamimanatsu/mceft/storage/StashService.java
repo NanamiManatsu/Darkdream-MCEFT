@@ -18,7 +18,8 @@ public final class StashService implements AutoCloseable {
     private final Path directory;
     private final ItemCatalog catalog;
 
-    public record Entry(UUID id, ItemTemplate template, int quantity, int charge, UUID container, Grid grid) {}
+    public record Entry(UUID id, ItemTemplate template, int quantity, int charge, UUID container, Grid grid,
+                        int remaining, int durability) {}
     public record View(UUID session, long version, Layout layout, List<Entry> items) {
         public View { items = List.copyOf(items); }
     }
@@ -30,7 +31,8 @@ public final class StashService implements AutoCloseable {
             var entries = s.items().values().stream().sorted(Comparator.comparing(i -> i.id().value())).map(i -> {
                 var p = s.placementOf(i.id());
                 return new Entry(i.id().value(), i.template(), i.quantity(), i.chargePercent().orElse(-1),
-                        p.parent() instanceof ItemId parent ? parent.value() : null, (Grid) p.position());
+                        p.parent() instanceof ItemId parent ? parent.value() : null, (Grid) p.position(),
+                        i.remaining(), i.durability());
             }).toList();
             return new View(token, root.version(), root.layout(), entries);
         }
@@ -98,7 +100,7 @@ public final class StashService implements AutoCloseable {
 
     private void sample(Inventory inventory, RootId root) {
         // Fixed built-in revisions only. The client never supplies definitions or grants.
-        for (var key : List.of("canvas_pack", "cell", "ceramic_bead")) {
+        for (var key : List.of("canvas_pack", "cell", "ceramic_bead", "flask")) {
             var template = catalog.find("mceft:" + key, 1).orElseThrow();
             var item = new ItemInstance(new ItemId(UUID.randomUUID()), template, key.equals("ceramic_bead") ? 8 : 1,
                     key.equals("cell") ? OptionalInt.of(72) : OptionalInt.empty(), 0);
@@ -110,6 +112,10 @@ public final class StashService implements AutoCloseable {
     private static void edit(Inventory inventory, PlayerProfile profile, long version, String command) {
         var args = command.split(" ", -1);
         var expected = Map.of(profile.stashId(), version);
+        if (args.length == 3 && args[0].equals("use")) {
+            inventory.spend(profile.profileId(), new ItemId(UUID.fromString(args[1])), Integer.parseInt(args[2]), 0, version);
+            return;
+        }
         if (args.length == 3 && args[0].equals("merge")) {
             inventory.merge(profile.profileId(), new ItemId(UUID.fromString(args[1])),
                     new ItemId(UUID.fromString(args[2])), expected);

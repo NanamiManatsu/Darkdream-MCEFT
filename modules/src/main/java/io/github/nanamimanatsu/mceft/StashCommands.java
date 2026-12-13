@@ -8,11 +8,20 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 @EventBusSubscriber(modid = Mceft.ID, value = Dist.CLIENT)
 public final class StashCommands {
+    @SubscribeEvent
+    public static void show(ClientTickEvent.Post event) {
+        var mc = Minecraft.getInstance();
+        if (mc.player != null && mc.screen == null && Mceft.INBOX.showing() && Mceft.INBOX.view() != null) {
+            mc.setScreen(new StashScreen());
+        }
+    }
+
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         Mceft.INBOX.clear();
@@ -28,7 +37,8 @@ public final class StashCommands {
                     String command = StringArgumentType.getString(ctx, "operation").trim();
                     if (command.length() > StashChannel.COMMAND_LIMIT) return 0;
                     try {
-                        PacketDistributor.sendToServer(Mceft.INBOX.begin(command));
+                        PacketDistributor.sendToServer(command.equals("stash")
+                                ? Mceft.INBOX.openScreen() : Mceft.INBOX.begin(command));
                         return 1;
                     } catch (IllegalStateException ex) {
                         ctx.getSource().sendFailure(Component.literal("请先执行 /mceft enter"));
