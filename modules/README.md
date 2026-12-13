@@ -1,6 +1,6 @@
 # 工程模块
 
-在本目录打开 Gradle 工程。当前只有一个模组 `mceft`，入口位于 [Mceft.java](src/main/java/io/github/nanamimanatsu/mceft/Mceft.java)。加载时输出 `MCEFT initialized`，不改标题画面、背包或玩家数据。玩法范围见[子项目边界](../docs/decisions/002-subproject.md)。
+在本目录打开 Gradle 工程。当前只有一个模组 `mceft`，入口位于 [Mceft.java](src/main/java/io/github/nanamimanatsu/mceft/Mceft.java)。加载时输出 `MCEFT initialized`，仅在主动进入后写独立档案，保留原版背包和标题画面。玩法范围见[子项目边界](../docs/decisions/002-subproject.md)。
 
 ## 构建
 
@@ -39,9 +39,13 @@ Set-Location modules
 
 服务端启动时加载[物品配置](../content/README.md)，停服时清空引用。通过 `Mceft.catalog()` 读取可选目录。启动前、停服后或加载失败时目录为空，调用方应停止处理物品请求。
 
-[ItemCatalog](src/main/java/io/github/nanamimanatsu/mceft/catalog/ItemCatalog.java) 提供 `latest(key)` 与 `find(key, revision)`，缺失时返回空 Optional。`create(key, quantity, chargePercent)` 使用最新修订、随机 UUID 和初始版本 0 创建实例。数量必须显式提供，电量用 OptionalInt 表示。未知键或非法数量会抛出 IllegalArgumentException。新实例尚无位置，由 Inventory.add同时提交实例与放置记录。
+[ItemCatalog](src/main/java/io/github/nanamimanatsu/mceft/catalog/ItemCatalog.java) 提供 `latest(key)` 与 `find(key, revision)`，缺失时返回空 Optional。`create(key, quantity, chargePercent)` 使用最新修订、随机 UUID 和初始版本 0 创建实例。数量必须显式提供，电量用 OptionalInt 表示。未知键或非法数量会抛出 IllegalArgumentException。新实例尚无位置，由 Inventory.add 同时提交实例与放置记录。
 
 执行 `./gradlew test --tests "*ItemCatalogTest" --rerun` 可单独验证配置读取与实例创建。目录加载不依赖玩家登录。
+
+## M2 整备仓库
+
+客户端和服务端使用同一构建，进入独立开发服后执行 `/mceft enter`。详见[协议和存档边界](../docs/architecture/m2-stash.md)及[测试命令](../tests/README.md)。执行 `.\gradlew.bat test --tests "*StashTest" --rerun` 可单跑仓库与协议用例。
 
 ## 本地运行
 
