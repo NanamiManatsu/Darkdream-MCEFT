@@ -4,3 +4,4 @@
 
 - [001 · Minecraft 1.21.1 与 NeoForge](001-minecraft-neoforge.md) · 已确定 · 2026-12-13
 - [002 · 整合包接入与主项目边界](002-subproject.md) · 已确定 · 2026-12-13
+- [003 · M1.1 物品与库存数据模型](003-domain.md) · 已采用 · 2026-12-13
