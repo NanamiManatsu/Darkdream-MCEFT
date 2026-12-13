@@ -24,9 +24,14 @@ final class StashScreen extends Screen {
     private static final String[] FILTERS = {"▦","◇","◈","✚","◐","⚡","◆","▣","▥","☰","✦","◉","⌖","✧","✓"};
     private static final String[] HOTKEYS = {"G","Mb5","1","2","3","4","5","6","7","8","9","0"};
     private static final String[] FOOT = {"角色","商人","市场","预设","手册","消息","调查","扩展"};
+    // The stash snapshot has no equipped containers. Never infer equipment from stored items.
+    private final ContainerPanel panel = ContainerPanel.measure(0, 0, 0);
     private StashLayout layout;
     private int scroll, equipmentScroll;
     private UUID selected;
+    private Click firstClick;
+    private boolean contents;
+    private int closeX, closeY;
     private View last;
     private List<Entry> items = List.of();
     private boolean customFrame;
@@ -58,6 +63,7 @@ final class StashScreen extends Screen {
 
     private void sync(View view) {
         if (view == last) return;
+        firstClick = null;
         last = view;
         items = view.items().stream().filter(i -> i.container() == null && i.grid().name().equals("main"))
                 .sorted(Comparator.comparingInt((Entry i) -> i.grid().y()).thenComparingInt(i -> i.grid().x())).toList();
@@ -78,25 +84,37 @@ final class StashScreen extends Screen {
 
     @Override public boolean mouseClicked(double mx, double my, int button) {
         int x = layout.x(mx), y = layout.y(my);
-        if (button != 0) return false;
+        if (button != 0 && button != 1) return false;
         if (selected != null) {
-            if (x >= 1322 && x < 1360 && y >= layout.height()/2-258 && y < layout.height()/2-230) onClose();
+            if (button == 0 && x >= closeX && x < closeX+32 && y >= closeY && y < closeY+26) onClose();
             return true;
         }
-        if (x >= 1740 && x < 1908 && y >= 0 && y < 44) {
+        if (button == 0 && x >= 1740 && x < 1908 && y >= 0 && y < 44) {
             onClose();
             return true;
         }
         var hit = at(x, y);
-        if (hit != null) selected = hit.id();
-        return hit != null;
+        Click previous = firstClick;
+        firstClick = null;
+        if (hit == null) return false;
+        contents = button == 0 && !hit.template().layout().grids().isEmpty();
+        if (contents) {
+            var click = new Click(hit.id(), net.minecraft.Util.getMillis());
+            if (!click.follows(previous)) {
+                firstClick = click;
+                return true;
+            }
+        }
+        selected = hit.id();
+        return true;
     }
 
     private int maxScroll() { return Math.max(0, last.layout().grids().get("main").height()*CELL - layout.gridHeight()); }
-    private int maxEquipmentScroll() { return Math.max(0, 1150 - layout.bottom()); }
+    private int maxEquipmentScroll() { return Math.max(0, panel.bottom() - layout.bottom()); }
 
     @Override public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
         if (last == null || selected != null) return false;
+        firstClick = null;
         int x = layout.x(mx), y = layout.y(my), delta = (int)Math.round(vertical * CELL);
         if (x >= 620 && x <= 1225 && y >= 48 && y < layout.bottom()) {
             equipmentScroll = Math.clamp(equipmentScroll - delta, 0, maxEquipmentScroll());
@@ -173,7 +191,10 @@ final class StashScreen extends Screen {
         stash(g,hover);
         chrome(g, x >= 1740 && y < 44);
         if (selected != null) {
-            items.stream().filter(i -> i.id().equals(selected)).findFirst().ifPresent(i -> detail(g,i));
+            items.stream().filter(i -> i.id().equals(selected)).findFirst().ifPresent(i -> {
+                if (contents) containerWindow(g,i);
+                else detail(g,i);
+            });
         } else if (hover != null) {
             String label = name(hover);
             int w = Math.min(450, font.width(label)*2+22), tx = Math.min(WIDTH-w-8,x+16);
@@ -326,43 +347,21 @@ final class StashScreen extends Screen {
         clip(g,623,50,590,layout.bottom()-50);
         g.pose().pushPose();
         g.pose().translate(0,-equipmentScroll,0);
-        slot(g,656,84,128,128,"战术胸挂","leather_chestplate");
-        for (int j=0;j<4;j++) {
-            cells(g,791+j*70,104,1,2);
-            cells(g,791+j*70,237,1,2);
-        }
-        header(g,656,392,128,"口袋",false);
-        for (int j=0;j<4;j++) cells(g,656+j*70,412,1,j==1||j==2?2:1);
-        header(g,946,392,128,"特殊装备栏",false);
+        slot(g,656,panel.rig(),128,128,"战术胸挂","leather_chestplate");
+        int pockets = panel.pockets(), y = pockets + 20;
+        header(g,656,pockets,128,"口袋",false);
+        for (int j=0;j<4;j++) cells(g,656+j*70,y,1,j==1||j==2?2:1);
+        header(g,946,pockets,128,"特殊装备栏",false);
         for (int j=0;j<3;j++) {
             int x = 946+j*73;
-            g.fill(x,412,x+65,477,0xff101417);
-            text(g,"SPEC",x+11,439,1.8f,0xff50595c);
+            g.fill(x,y,x+65,y+65,0xff101417);
+            text(g,"SPEC",x+11,y+27,1.8f,0xff50595c);
         }
-        var bag = items.stream().filter(i -> i.template().key().equals("mceft:canvas_pack")).findFirst();
-        header(g,656,565,128,"背包",true);
-        if (bag.isPresent()) {
-            var i = bag.get();
-            drawItem(g,i,656,585,128,128,false);
-            text(g,"仓库预览",656,724,1.55f,DIM);
-            int x=790;
-            for (String key : List.of("main","side")) {
-                var area = i.template().layout().grids().get(key);
-                if (area == null || area.width()>6 || area.height()>6) continue;
-                cells(g,x,585,area.width(),area.height());
-                for (var child : last.items()) {
-                    if (i.id().equals(child.container()) && child.grid().name().equals(key)) {
-                        drawAt(g,child,x,585,false);
-                    }
-                }
-                x += area.width()*CELL+7;
-            }
-        } else slot(g,656,565,128,128,"背包","bundle");
-        slot(g,656,927,128,128,"安全箱","chest_minecart");
-        cells(g,790,947,3,3);
+        slot(g,656,panel.bag(),128,128,"背包","bundle");
+        slot(g,656,panel.secure(),128,128,"安全箱","chest_minecart");
         g.pose().popPose();
         g.disableScissor();
-        bar(g,1217,51,layout.bottom()-53,equipmentScroll,maxEquipmentScroll());
+        if (maxEquipmentScroll() > 0) bar(g,1217,51,layout.bottom()-53,equipmentScroll,maxEquipmentScroll());
     }
 
     private void stash(GuiGraphics g, Entry hover) {
@@ -386,7 +385,7 @@ final class StashScreen extends Screen {
         for (var i : items) {
             int y = Y-scroll+i.grid().y()*CELL;
             if (y < layout.bottom() && y + i.template().footprint(i.grid().rotation()).height()*CELL > Y) {
-                drawAt(g,i,X,Y-scroll,i==hover);
+                drawAt(g,i,X,Y-scroll,i==hover || firstClick != null && firstClick.id().equals(i.id()));
             }
         }
         if (rows*CELL < layout.gridHeight()) {
@@ -431,7 +430,43 @@ final class StashScreen extends Screen {
         }
     }
 
+    private void containerWindow(GuiGraphics g, Entry bag) {
+        var grids = bag.template().layout().grids();
+        var keys = grids.keySet().stream().sorted(Comparator
+                .comparing((String k) -> !k.equals("main")).thenComparing(k -> k)).toList();
+        int width = keys.stream().mapToInt(k -> grids.get(k).width()*CELL+7).sum()-7;
+        int height = grids.values().stream().mapToInt(s -> s.height()*CELL).max().orElseThrow();
+        float scale = Math.min(1f, Math.min((WIDTH-64f)/width, (layout.height()-96f)/height));
+        int w = Math.max(220, Math.round(width*scale)+12), h = Math.round(height*scale)+38;
+        int x = (WIDTH-w)/2, y = (layout.height()-h)/2;
+        closeX = x+w-34;
+        closeY = y+2;
+        g.fill(x,y,x+w,y+h,0xff050607);
+        g.fill(x+2,y+2,x+w-2,y+27,0xff24292c);
+        g.renderOutline(x,y,w,h,GOLD);
+        text(g,font.plainSubstrByWidth(name(bag),(w-52)/2),x+9,y+5,1.8f,WHITE);
+        g.fill(closeX,closeY,closeX+30,closeY+23,0xff641c18);
+        text(g,"×",closeX+9,closeY+4,1.8f,WHITE);
+        g.pose().pushPose();
+        g.pose().translate((WIDTH-width*scale)/2,y+32,0);
+        g.pose().scale(scale,scale,1);
+        int offset = 0;
+        for (String key : keys) {
+            var area = grids.get(key);
+            cells(g,offset,0,area.width(),area.height());
+            for (var child : last.items()) {
+                if (bag.id().equals(child.container()) && child.grid().name().equals(key)) {
+                    drawAt(g,child,offset,0,false);
+                }
+            }
+            offset += area.width()*CELL+7;
+        }
+        g.pose().popPose();
+    }
+
     private void detail(GuiGraphics g, Entry i) {
+        closeX = 1326;
+        closeY = layout.height()/2-258;
         int y = layout.height()/2-258;
         g.fill(560,y,1360,y+516,0xff050607);
         g.fill(562,y+2,1358,y+24,0xff24292c);

@@ -15,6 +15,26 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StashTest {
+    @Test void doubleClickRequiresSameContainerWithinWindow() {
+        var id = UUID.randomUUID();
+        var first = new StashLayout.Click(id, 100);
+        assertFalse(first.follows(null));
+        assertTrue(new StashLayout.Click(id, 400).follows(first));
+        assertFalse(new StashLayout.Click(id, 401).follows(first));
+        assertFalse(new StashLayout.Click(UUID.randomUUID(), 200).follows(first));
+    }
+
+    @Test void unequippedContainersCollapseWithoutReservingGridSpace() {
+        var empty = StashLayout.ContainerPanel.measure(0, 0, 0);
+        assertEquals(24, empty.pockets() - empty.rig() - 148);
+        assertEquals(24, empty.secure() - empty.bag() - 148);
+        assertTrue(empty.bottom() <= StashLayout.fit(1440, 810).bottom());
+        var full = StashLayout.ContainerPanel.measure(259, 315, 189);
+        assertEquals(131, full.pockets() - empty.pockets());
+        assertEquals(131 + 187, full.secure() - empty.secure());
+        assertEquals(131 + 187 + 61, full.bottom() - empty.bottom());
+    }
+
     @Test void fitUsesBothAxesAndKeepsGridClipped() {
         for (int[] wh : new int[][]{{960,540}, {480,300}, {1280,540}, {320,200}}) {
             var l = StashLayout.fit(wh[0], wh[1]);
