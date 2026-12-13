@@ -10,6 +10,8 @@ import java.util.function.Function;
 
 /** A complete, immutable view. Construct a new view to validate a proposed state. */
 public final class InventorySnapshot {
+    private final List<PlayerProfile> profiles;
+    private final Map<java.util.UUID, Participation> sessions;
     private final Map<Parent.RootId, InventoryRoot> roots;
     private final Map<Parent.ItemId, ItemInstance> items;
     private final Map<Parent.ItemId, Placement> placements;
@@ -18,15 +20,37 @@ public final class InventorySnapshot {
     public InventorySnapshot(Collection<PlayerProfile> profiles, Collection<Participation> participants,
                              Collection<InventoryRoot> roots, Collection<ItemInstance> items,
                              Collection<Placement> placements) {
+        this.profiles = List.copyOf(profiles);
+        this.sessions = index(participants, Participation::id);
         this.roots = index(roots, InventoryRoot::id);
         this.items = index(items, ItemInstance::id);
         this.placements = index(placements, Placement::item);
         if (!this.items.keySet().equals(this.placements.keySet())) {
             throw new IllegalArgumentException("Each item must have exactly one placement");
         }
-        validateProfiles(profiles, participants);
+        validateProfiles(this.profiles, sessions.values());
         for (var id : this.items.keySet()) resolve(id);
         validatePositions();
+    }
+
+    public List<PlayerProfile> profiles() { return profiles; }
+    public Map<java.util.UUID, Participation> sessions() { return sessions; }
+    public Map<Parent.RootId, InventoryRoot> roots() { return roots; }
+    public Map<Parent.ItemId, ItemInstance> items() { return items; }
+    public Map<Parent.ItemId, Placement> placements() { return placements; }
+
+    public InventoryRoot root(Parent parent) {
+        return switch (parent) {
+            case Parent.RootId id -> require(roots, id);
+            case Parent.ItemId id -> rootOf(id);
+        };
+    }
+
+    private Layout layout(Parent parent) {
+        return switch (parent) {
+            case Parent.RootId id -> require(roots, id).layout();
+            case Parent.ItemId id -> item(id).template().layout();
+        };
     }
 
     public InventoryRoot rootOf(Parent.ItemId item) {
@@ -61,7 +85,6 @@ public final class InventorySnapshot {
     private void validateProfiles(Collection<PlayerProfile> profiles, Collection<Participation> participants) {
         var byProfile = index(profiles, PlayerProfile::profileId);
         index(profiles, PlayerProfile::playerId);
-        var bySession = index(participants, Participation::id);
         for (var session : participants) require(byProfile, session.profileId());
         for (var profile : profiles) {
             if (!require(roots, profile.stashId()).scope().equals(new InventoryRoot.Stash(profile.profileId()))) {
@@ -76,7 +99,7 @@ public final class InventorySnapshot {
                     }
                 }
                 case InventoryRoot.Carried carried -> {
-                    var session = require(bySession, carried.participationId());
+                    var session = require(sessions, carried.participationId());
                     if (session.state() != Participation.State.ACTIVE) {
                         throw new IllegalArgumentException("Closed participation: " + session.id());
                     }
@@ -109,6 +132,36 @@ public final class InventorySnapshot {
         }
     }
 
+    // A first fit starts at zero or just beyond an occupied edge on each axis.
+    public Placement.Grid firstFit(ItemInstance moving, Parent parent, String name) {
+        Size area = require(layout(parent).grids(), name);
+        var xs = new java.util.TreeSet<>(List.of(0));
+        var ys = new java.util.TreeSet<>(List.of(0));
+        var occupied = new ArrayList<Bounds>();
+        for (var p : placements.values()) {
+            if (p.item().equals(moving.id()) || !p.parent().equals(parent)
+                    || !(p.position() instanceof Placement.Grid g) || !g.name().equals(name)) continue;
+            var size = item(p.item()).template().footprint(g.rotation());
+            var box = new Bounds(g.x(), g.y(), g.x() + size.width(), g.y() + size.height());
+            occupied.add(box);
+            xs.add(box.right());
+            ys.add(box.bottom());
+        }
+        for (var rotation : Placement.Rotation.values()) {
+            if (rotation != Placement.Rotation.NORMAL && !moving.template().rotatable()) continue;
+            var size = moving.template().footprint(rotation);
+            for (int y : ys) {
+                if (y > area.height() - size.height()) break;
+                for (int x : xs) {
+                    if (x > area.width() - size.width()) break;
+                    var box = new Bounds(x, y, x + size.width(), y + size.height());
+                    if (occupied.stream().noneMatch(box::overlaps)) return new Placement.Grid(name, x, y, rotation);
+                }
+            }
+        }
+        throw new IllegalArgumentException("No free space in " + name);
+    }
+
     private void validatePositions() {
         var grids = new HashMap<Partition, List<Bounds>>();
         var slots = new HashSet<Partition>();
@@ -121,10 +174,7 @@ public final class InventorySnapshot {
             if (existing != null && !existing.equals(template)) {
                 throw new IllegalArgumentException("Conflicting definitions: " + revision);
             }
-            Layout layout = switch (placement.parent()) {
-                case Parent.RootId id -> require(roots, id).layout();
-                case Parent.ItemId id -> item(id).template().layout();
-            };
+            Layout layout = layout(placement.parent());
             switch (placement.position()) {
                 case Placement.Slot slot -> {
                     if (!layout.slots().contains(slot.name())
