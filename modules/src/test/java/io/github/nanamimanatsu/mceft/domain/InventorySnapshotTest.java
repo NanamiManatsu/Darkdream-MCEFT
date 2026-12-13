@@ -1,19 +1,18 @@
 package io.github.nanamimanatsu.mceft.domain;
 
-import com.google.gson.Gson;
+import io.github.nanamimanatsu.mceft.catalog.ItemCatalog;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.Test;
 
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 import static io.github.nanamimanatsu.mceft.domain.Placement.Rotation.NORMAL;
 import static io.github.nanamimanatsu.mceft.domain.Placement.Rotation.QUARTER_TURN;
@@ -22,17 +21,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class InventorySnapshotTest {
     private static UUID id(int n) { return new UUID(0, n); }
 
-    private static Map<String, ItemTemplate> loadSamples() {
-        var stream = InventorySnapshotTest.class.getResourceAsStream("/mceft/items.json");
-        try (var reader = new InputStreamReader(Objects.requireNonNull(stream), StandardCharsets.UTF_8)) {
-            return Arrays.stream(new Gson().fromJson(reader, ItemTemplate[].class))
-                    .collect(Collectors.toUnmodifiableMap(ItemTemplate::key, t -> t));
-        } catch (java.io.IOException ex) {
-            throw new AssertionError(ex);
-        }
+    private static ItemCatalog samples;
+
+    @BeforeAll
+    static void loadSamples(@TempDir Path directory) throws IOException {
+        samples = ItemCatalog.load(directory);
     }
 
-    private static final Map<String, ItemTemplate> SAMPLES = loadSamples();
     private final PlayerProfile a = new PlayerProfile(id(1), id(2), new Parent.RootId(id(3)));
     private final PlayerProfile b = new PlayerProfile(id(4), id(5), new Parent.RootId(id(6)));
     private final Participation session = new Participation(id(7), id(8), a.profileId(), Participation.State.ACTIVE);
@@ -43,9 +38,9 @@ class InventorySnapshotTest {
     private final InventoryRoot carried = new InventoryRoot(new Parent.RootId(id(9)), new InventoryRoot.Carried(session.id()), layout, 0);
     private final InventoryRoot ground = new InventoryRoot(new Parent.RootId(id(10)), new InventoryRoot.Ground(session.raidId()), layout, 0);
     private final InventoryRoot carriedB = new InventoryRoot(new Parent.RootId(id(18)), new InventoryRoot.Carried(second.id()), layout, 0);
-    private final ItemTemplate pack = SAMPLES.get("mceft:canvas_pack");
-    private final ItemTemplate cell = SAMPLES.get("mceft:cell");
-    private final ItemTemplate bead = SAMPLES.get("mceft:ceramic_bead");
+    private final ItemTemplate pack = samples.find("mceft:canvas_pack", 1).orElseThrow();
+    private final ItemTemplate cell = samples.find("mceft:cell", 1).orElseThrow();
+    private final ItemTemplate bead = samples.find("mceft:ceramic_bead", 1).orElseThrow();
     private final ItemInstance bag = make(11, pack, 1);
     private final ItemInstance battery = new ItemInstance(new Parent.ItemId(id(12)), cell, 1, OptionalInt.of(65), 0);
     private final ItemInstance beads = make(13, bead, 10);

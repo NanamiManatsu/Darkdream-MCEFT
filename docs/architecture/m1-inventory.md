@@ -8,7 +8,7 @@
 
 PlayerProfile 只关联玩家身份、独立档案和仓库。InventoryRoot 的 Stash 指向档案，Carried 指向活跃参局，Ground 指向场次。参局结束后不保留其随身根。地面根目前只存场次 ID，不校验外部场次是否存在。
 
-[单元测试](../../modules/src/test/java/io/github/nanamimanatsu/mceft/domain/InventorySnapshotTest.java)用固定 UUID 和[三种样例物品](../../modules/src/test/resources/mceft/items.json)构造多个独立快照，比较父链归属。下文的移动命令、回执、版本更新、写盘及重启恢复属于后续设计，尚未执行。所有业务数据限定在 MCEFT 内。
+[单元测试](../../modules/src/test/java/io/github/nanamimanatsu/mceft/domain/InventorySnapshotTest.java)用固定 UUID 和[三种内置模板](../../modules/src/main/resources/mceft/items.json)构造多个独立快照，比较父链归属。下文的移动命令、回执、版本更新、写盘及重启恢复属于后续设计，尚未执行。所有业务数据限定在 MCEFT 内。
 
 ## 一件物品只有一个直接位置
 
