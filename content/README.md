@@ -4,9 +4,9 @@
 
 ## 为开发服添加物品模板
 
-1. 查看[内置背包、电池、陶珠和水壶](../modules/src/main/resources/mceft/items.json)以及[野外笔记示例](examples/items/field-notes.json)。五个定义均为项目原创。示例目录不会自动加载。
+1. 查看[内置背包、电池、陶珠、水壶、分袋胸挂和便携安全箱](../modules/src/main/resources/mceft/items.json)以及[野外笔记示例](examples/items/field-notes.json)。七个定义均为项目原创。示例目录不会自动加载。
 2. 在服务端运行目录创建 `config/mceft/items/`，将野外笔记示例复制进去。Gradle 开发服对应 `modules/runs/server/config/mceft/items/`。仅加载这一层以小写 `.json` 结尾的文件，使用 UTF-8。
-3. 重启开发服，检查 `MCEFT loaded 5 template revisions`。移走示例并重启，默认恢复为 4 个修订。当前没有热重载，修改配置无需重新编译。
+3. 重启开发服，检查 `MCEFT loaded 7 template revisions`。移走示例并重启，默认恢复为 6 个修订。当前没有热重载，修改配置无需重新编译。
 
 这里的物品只在 MCEFT 服务端目录中注册。不会添加到原版创造栏、修改玩家背包或发放物品。
 

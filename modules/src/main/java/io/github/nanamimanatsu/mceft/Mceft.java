@@ -39,7 +39,7 @@ public final class Mceft {
     }
 
     private void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("2").optional();
+        var registrar = event.registrar("3").optional();
         registrar.playToServer(StashChannel.Request.TYPE, StashChannel.Request.CODEC, this::request);
         registrar.playToClient(StashChannel.Response.TYPE, StashChannel.Response.CODEC, (packet, context) -> {
             if (!INBOX.accept(packet) || INBOX.showing() || packet.reply().status().equals("closed")) return;
@@ -52,7 +52,7 @@ public final class Mceft {
                 var grid = entry.grid();
                 player.displayClientMessage(Component.literal(entry.template().key() + " ×" + entry.quantity()
                         + " " + entry.id() + " → " + (entry.container() == null ? "root" : entry.container())
-                        + " " + grid.name() + " " + grid.x() + "," + grid.y() + " " + grid.rotation()), false);
+                        + " " + (grid == null ? entry.slot() : grid.name() + " " + grid.x() + "," + grid.y() + " " + grid.rotation())), false);
             }
         });
     }

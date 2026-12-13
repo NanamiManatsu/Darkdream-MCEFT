@@ -36,7 +36,8 @@
 
 - [x] 用独立开发服验证主动建档、仓库操作和网络同步。[Issue #31](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/31)
 - [x] 接入三栏仓库预览、网格和首批原创模型。[Issue #33](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/33)
-- [ ] 评审首屏后验证拖拽、数量选择和装备写入。
+- [x] 验证胸挂、背包、安全箱装备与卸下回仓。[Issue #36](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/36)
+- [ ] 跟踪拖拽、数量选择与后续交互验收。[M2 总清单](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/35)
 
 - [ ] 在已确定采用整合包的基础上，补充安装清单、模块职责和持久化决策。按[系统架构](architecture/)验证参局与未参局玩家并存、退出恢复及切服隔离。
 - [ ] 在[玩法设计](design/)确定掉线期间角色去留与超时处理、撤离后仓库溢出、同局重复进入三项规则。每项给出示例、预期物品归属和回归用例。

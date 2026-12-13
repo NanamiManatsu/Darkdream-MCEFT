@@ -45,7 +45,7 @@ Set-Location modules
 
 ## M2 整备仓库
 
-客户端和服务端使用同一构建，执行 `/mceft stash` 打开仓库。调试时先执行 `/mceft enter`，管理员在全新空仓库执行 `/mceft sample`，用 `/mceft list` 查询 ID，再用 `/mceft use <水壶ID> 15` 测试部分消耗。详见[协议和存档边界](../docs/architecture/m2-stash.md)及[测试命令](../tests/README.md)。执行 `.\gradlew.bat test --tests "*StashTest" --rerun` 可单跑仓库与协议用例。
+客户端和服务端使用同一构建，执行 `/mceft stash` 打开仓库。调试时先执行 `/mceft enter`，管理员在全新空仓库执行 `/mceft sample`，用 `/mceft list` 查询 ID，再用 `/mceft use <水壶ID> 15` 测试部分消耗。右键仓库里的背包、分袋胸挂或便携安全箱，在检视窗点击装备。右键中栏已装备的图标，点击卸下回仓。详见[协议和存档边界](../docs/architecture/m2-stash.md)及[测试命令](../tests/README.md)。执行 `.\gradlew.bat test --tests "*StashTest" --rerun` 可单跑仓库与协议用例。
 
 ## 本地运行
 

@@ -26,7 +26,7 @@ class ItemCatalogTest {
     @Test void loadsBuiltInsWithoutCreatingAConfigDirectory() throws IOException {
         var absent = directory.resolve("missing");
         var catalog = ItemCatalog.load(absent);
-        assertEquals(4, catalog.revisionCount());
+        assertEquals(6, catalog.revisionCount());
         assertFalse(Files.exists(absent));
         assertEquals(2, catalog.find("mceft:canvas_pack", 1).orElseThrow().layout().grids().size());
         assertTrue(catalog.latest("mceft:unknown").isEmpty());
@@ -51,7 +51,7 @@ class ItemCatalogTest {
         write("z.json", SAMPLE);
         write("ignore.txt", "invalid");
         var catalog = ItemCatalog.load(directory);
-        assertEquals(6, catalog.revisionCount());
+        assertEquals(8, catalog.revisionCount());
         assertEquals(1, catalog.find("mceft:tag", 1).orElseThrow().revision());
         assertEquals(10, catalog.create("mceft:tag", 2, OptionalInt.empty()).template().revision());
     }
@@ -63,7 +63,7 @@ class ItemCatalogTest {
         var ex = assertThrows(IOException.class, () -> ItemCatalog.load(directory));
         assertTrue(ex.getMessage().contains("b.json"));
         assertTrue(ex.getMessage().contains("/mceft/items.json"));
-        assertEquals(5, previous.revisionCount());
+        assertEquals(7, previous.revisionCount());
         assertTrue(previous.latest("mceft:tag").isPresent());
     }
 

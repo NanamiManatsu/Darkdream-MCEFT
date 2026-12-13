@@ -35,7 +35,7 @@ public final class StashIcons {
 
     @SubscribeEvent
     public static void models(ModelEvent.RegisterAdditional event) {
-        for (var name : List.of("canvas_pack", "cell", "ceramic_bead", "flask")) {
+        for (var name : List.of("canvas_pack", "cell", "ceramic_bead", "flask", "field_rig", "safe_case")) {
             var model = ModelResourceLocation.standalone(ResourceLocation.fromNamespaceAndPath("mceft", "stash/" + name));
             MODELS.put("mceft:" + name, model);
             event.register(model);
