@@ -10,9 +10,9 @@
 
 - [ ] 依据[整合包接入决策](decisions/002-subproject.md)，先在独立的单服开发环境用合成物品验证双人场景和经济隔离。拿到主项目整合包后再核对依赖、许可、入口及实际部署方式。
 
-- [x] 在 [modules/](../modules/) 初始化工程，记录工具链和构建命令，使用本机缓存完成离线构建与开发服启停验证。[PR #12](https://github.com/NanamiManatsu/Darkdream-MCEFT/pull/12)
+- [x] 在 [modules/](../modules/) 初始化工程，记录工具链和构建命令，使用本机缓存完成离线构建与开发服启停验证。[PR #12](https://github.com/NanamiManatsu/Nightmare-MCEFT/pull/12)
 - [ ] 由另一位协作者在新环境克隆仓库，按工程说明完成首次构建并启动开发服务端，记录环境与结果。
-- [x] 用固定 ID 准备甲乙两个档案、两个仓库及装有电池的背包，提供[重建并复跑快照的命令](../modules/README.md)。[Issue #19](https://github.com/NanamiManatsu/Darkdream-MCEFT/issues/19)
+- [x] 用固定 ID 准备甲乙两个档案、两个仓库及装有电池的背包，提供[重建并复跑快照的命令](../modules/README.md)。[Issue #19](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/19)
 - [ ] 为原型选用可恢复的存储，记录物品归属与结算结果如何一起提交。重启后可按实例 ID 查询物品位置、父容器和最终归属。正式数据库另行评估。
 
 ### 验证物品转移与结算

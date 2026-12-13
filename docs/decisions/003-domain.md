@@ -1,6 +1,6 @@
 # 003 · M1.1 物品与库存数据模型
 
-2026-12-13 · 已采用 · [Issue #19](https://github.com/NanamiManatsu/Darkdream-MCEFT/issues/19)
+2026-12-13 · 已采用 · [Issue #19](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/19)
 
 ## 背景
 
