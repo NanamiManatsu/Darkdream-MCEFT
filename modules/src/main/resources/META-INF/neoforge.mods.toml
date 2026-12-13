@@ -11,7 +11,7 @@ description="Darkdream extraction minigame"
 [[dependencies.mceft]]
 modId="neoforge"
 type="required"
-versionRange="[21.1.250,21.2)"
+versionRange="[${neoForgeVersion},21.2)"
 side="BOTH"
 
 [[dependencies.mceft]]

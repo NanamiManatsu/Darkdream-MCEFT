@@ -4,7 +4,7 @@
 
 ## 构建
 
-使用 JDK 21，将当前终端的 `JAVA_HOME` 或 IDE 的 Gradle JVM 指向该 JDK。项目使用 Gradle 8.14、NeoGradle UserDev 7.1.39 和 [Minecraft 1.21.1](../docs/decisions/001-minecraft-neoforge.md) 对应的 NeoForge 21.1.250。首次构建需要联网下载 Gradle、游戏文件和依赖。
+使用 JDK 21，将当前终端的 `JAVA_HOME` 或 IDE 的 Gradle JVM 指向该 JDK。项目使用 Gradle 8.14、NeoGradle UserDev 7.1.39 和 [Minecraft 1.21.1](../docs/decisions/001-minecraft-neoforge.md) 对应的 NeoForge 21.1.265。构建版本由 [gradle.properties](gradle.properties) 中的 `neoForgeVersion` 指定，打包时同步生成运行时版本范围 `[21.1.265,21.2)`。首次构建需要联网下载 Gradle、游戏文件和依赖。
 
 从仓库根目录在 PowerShell 执行以下命令。Linux 和 macOS 使用 `./gradlew`。
 
