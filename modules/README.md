@@ -14,7 +14,18 @@ Set-Location modules
 .\gradlew.bat build
 ```
 
-查看 `build/libs/mceft-0.1.0-SNAPSHOT.jar`。构建时 `verifyModJar` 检查入口类、模组描述文件、ID 和版本。它只检查打包结果，玩法测试尚未实现。
+查看 `build/libs/mceft-0.1.0-SNAPSHOT.jar`。构建时 `verifyModJar` 检查入口类、模组描述文件、ID 和版本。Gradle 的 `test` 任务执行 JUnit 5 库存模型测试。
+
+## 复跑库存样例
+
+从 `modules/` 执行以下命令。每次执行都从[测试数据](src/test/resources/mceft/items.json)重建内存快照，无需客户端或世界存档。第二条命令单独复跑背包换手样例。
+
+```powershell
+.\gradlew.bat test --rerun
+.\gradlew.bat test --tests "*InventorySnapshotTest.changingOnlyTheBagParentChangesTheResolvedRootOfItsContents" --rerun
+```
+
+报告位于 `build/reports/tests/test/index.html`。样例覆盖甲仓库、甲随身、地面、乙随身、乙仓库五个位置。它验证各状态下的归属，尚未执行实际交易或重启恢复。模型约束见[决策 003](../docs/decisions/003-domain.md)。
 
 ## 本地运行
 

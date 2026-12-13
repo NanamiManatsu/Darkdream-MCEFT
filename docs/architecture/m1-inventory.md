@@ -1,8 +1,14 @@
-# M1 候选模型 · 物品归属、放置与结算
+# M1 模型 · 物品归属、放置与结算
 
-2026-12-13 · 供评审，尚未实现 · [预研依据](../research/02-item-model.md) · [项目边界](../decisions/002-subproject.md)
+2026-12-13 · [决策 003](../decisions/003-domain.md) · [预研依据](../research/02-item-model.md) · [项目边界](../decisions/002-subproject.md)
 
-第一版建议用纯 Java 表达库存规则，先用合成数据跑通两名模拟玩家。所有物品、余额和结算记录只属于 MCEFT。Minecraft 侧提供玩家身份、交互和展示。客户端提交操作意图，服务端根据当前记录决定结果。
+## M1.1 已实现的范围
+
+[领域源码](../../modules/src/main/java/io/github/nanamimanatsu/mceft/domain/)使用纯 Java 21。构造 InventorySnapshot 需要五组完整记录，分别为档案、参局、库存根、实例和放置。实例直接引用模板。放置与实例一一对应，快照按 ID 建索引，迭代解析父链，按父对象和分区检查占用。可用 item、placementOf、rootOf 查询同一实例的属性、直接位置和最终库存根。
+
+PlayerProfile 只关联玩家身份、独立档案和仓库。InventoryRoot 的 Stash 指向档案，Carried 指向活跃参局，Ground 指向场次。参局结束后不保留其随身根。地面根目前只存场次 ID，不校验外部场次是否存在。
+
+[单元测试](../../modules/src/test/java/io/github/nanamimanatsu/mceft/domain/InventorySnapshotTest.java)用固定 UUID 和[三种样例物品](../../modules/src/test/resources/mceft/items.json)构造多个独立快照，比较父链归属。下文的移动命令、回执、版本更新、写盘及重启恢复属于后续设计，尚未执行。所有业务数据限定在 MCEFT 内。
 
 ## 一件物品只有一个直接位置
 
