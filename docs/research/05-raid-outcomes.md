@@ -31,3 +31,15 @@
 | R11 · 客户端 315101、324780，`Services.InRaid/LocationLifecycleService.cs` 664–665、935–945，`Models.Eft.Match/EndLocalRaidRequestData.cs` 50–61 | 服务端接收已投保遗失物清单，保险入口在通用失败判断之前。客户端声明没有展示如何按结局筛选清单。未能独立证明迷失必定不回保。MCEFT 按维护者要求明确排除迷失 |
 
 **落地时优先验证**　把死亡与迷失、可回保与禁回保交叉成四组，分别核对已投保普通物品、箱内带勾物品和已被其他人带走的物品。即使参考实现把失败归为一组，MCEFT 也必须记录具体原因，避免仅凭“失败”决定回保。
+
+## 临时 SCAV 身份下的带勾与回保讨论
+
+以下仅记录本地样本的依据，尚未选定 MCEFT 的参数与细则。用同一账号的 SCAV 拾回 PMC 遗失的背包时，需要区分物品来源、当前持有者和原投保人。
+
+| 问题 | 静态证据与局限 |
+| --- | --- |
+| R12 · 带勾和无勾物品混堆 | `Controllers/InventoryController.cs` 806–836、851–885 的整堆合并只在两堆都带勾时保留勾，拆分继承原标记。744–796 的部分转移走不同路径，未能证明两者结果相同 |
+| R13 · 制作、购买和任务 | `Controllers/HideoutController.cs` 637–659 的制作产物可带勾，返还工具保留原标记。`configs/trader.json` 94 和 `configs/ragfair.json` 311 的购买默认无勾。`database/templates/quests.json` 1111–1116、3975–3980 有要求和不要求带勾的两种上交条件 |
+| R14 · 匆匆逃离 | `Extensions/EndRaidResultExtensions.cs` 9–34 将匆匆逃离与正常生还、死亡分开。`Services.InRaid/LocationLifecycleService.cs` 315–317、490–497、615–621 与 `Helpers.InRaid/InRaidHelper.cs` 59–100 支持普通物品带出但去勾。`database/globals.json` 16237–16239 的样本为 200 经验和 420 秒。尚未确定条件组合、SCAV 从何时起算，或自带物品首次去勾的时点 |
+| R15 · 背包被捡起或带出 | 中文表 22805、25150、25177 将能否返还与他人成功带出关联。`Services.Commerce/InsuranceService.cs` 176–217 按遗失物实例 ID 查保单。包与内容物要逐件核对。未发现同一账号换角色后的特别判定依据 |
+| R16 · 主动丢弃和单机模拟 | `database/globals.json` 11601 未设置仅死亡时处理保险，结合 R11 可以推测存活时也可能处理遗失物，不能证明每次主动丢弃必定符合条件。`configs/insurance.json` 2–12 和 `Controllers/InsuranceController.cs` 112、519–538 有单机模拟拾取与概率判定，多人环境能否直接沿用需要另议 |
