@@ -32,6 +32,7 @@ final class StashScreen extends Screen {
     private UUID selected;
     private Click firstClick;
     private StashMenu menu;
+    private final StashText labels = new StashText();
     private Entry hovered;
     private GridDrag held;
     private boolean dragging;
@@ -66,6 +67,7 @@ final class StashScreen extends Screen {
     }
 
     @Override public void removed() {
+        labels.clear();
         StashIcons.clear();
         if (Mceft.INBOX.showing() && Mceft.INBOX.view() != null && minecraft.getConnection() != null
                 && minecraft.getConnection().getConnection().isConnected()) {
@@ -296,28 +298,20 @@ final class StashScreen extends Screen {
         return true;
     }
 
-    private void text(GuiGraphics g, String label, int x, int y, float size, int color) {
-        var p = g.pose();
-        p.pushPose();
-        var m = p.last().pose();
-        float gui = (float)minecraft.getWindow().getGuiScale();
-        float px = Math.round((m.m30()+x*m.m00())*gui);
-        float py = Math.round((m.m31()+y*m.m11())*gui);
-        float factor = size*m.m00()*gui;
-        if (label.codePoints().anyMatch(c -> c >= 0x3400) && factor >= 1.1f && factor < 1.5f) {
-            py -= Math.round((1.5f-factor)*4);
-            factor = 1.5f;
-        }
-        p.last().pose().identity().translation(px/gui,py/gui,m.m32()).scale(factor/gui,factor/gui,1);
-        g.drawString(font, label, 0, 0, color, false);
-        p.popPose();
+    private float pixels(GuiGraphics g) {
+        return g.pose().last().pose().m00()*(float)minecraft.getWindow().getGuiScale();
     }
 
-    private void right(GuiGraphics g, String label, int x, int y, float size, int color) {
-        float pixels = g.pose().last().pose().m00()*(float)minecraft.getWindow().getGuiScale();
-        float factor = size*pixels;
-        if (factor >= 1.1f && factor < 1.5f && label.codePoints().anyMatch(c -> c >= 0x3400)) size = 1.5f/pixels;
-        text(g, label, x - Math.round(font.width(label) * size), y, size, color);
+    private int fontPx(GuiGraphics g,float size) {
+        return StashType.pixels(size*8,pixels(g));
+    }
+
+    private void text(GuiGraphics g,String label,int x,int y,float size,int color) {
+        labels.draw(g,font,label,x,y,fontPx(g,size),color,false,false);
+    }
+
+    private void right(GuiGraphics g,String label,int x,int y,float size,int color) {
+        labels.draw(g,font,label,x,y,fontPx(g,size),color,true,false);
     }
 
     private String name(Entry i) {
@@ -391,12 +385,13 @@ final class StashScreen extends Screen {
             drawMenu(g,x,y);
         } else if (hovered != null) {
             String label = name(hovered);
-            float labelSize = Math.max(2f,1.5f/(layout.scale()*(float)minecraft.getWindow().getGuiScale()));
-            int w = Math.min(450, Math.round(font.width(label)*labelSize)+22);
+            int px = fontPx(g,1.75f);
+            label = labels.fit(font,label,px,(int)(428*pixels(g)));
+            int w = Math.round(labels.width(font,label,px)/pixels(g))+22;
             int tx = Math.min(WIDTH-w-8,x+16), ty = y+16;
             g.fill(tx,ty,tx+w,ty+32,0xf9000000);
             outline(g,tx,ty,w,32,EDGE);
-            text(g,font.plainSubstrByWidth(label,(int)((w-20)/labelSize)),tx+10,ty+8,labelSize,WHITE);
+            labels.draw(g,font,label,tx+10,ty+8,px,WHITE,false,false);
         }
         p.popPose();
     }
@@ -410,7 +405,7 @@ final class StashScreen extends Screen {
             int ink = hot ? 0xff14191b : enabled ? WHITE : 0xff686d70;
             g.fill(x,y,x+w,y+h-2,hot ? 0xffc4ced0 : enabled ? 0xff242728 : 0xff111314);
             text(g,action.icon,x+16,y+3,1.7f,ink);
-            text(g,action.label,x+43,y+3,1.7f,ink);
+            text(g,action.label,x+43,y+3,1.625f,ink);
             y += h;
         }
     }
@@ -426,7 +421,7 @@ final class StashScreen extends Screen {
             }
             int ink = active ? 0xff14202e : WHITE;
             text(g,SYMBOLS[j],x+20,19,1.9f, ink);
-            text(g,TABS[j],x+46,19,1.9f,ink);
+            text(g,TABS[j],x+46,18,2.125f,ink);
         }
         text(g,"返回",1768,11,2.8f,back ? GOLD : WHITE);
         int row = h - 121;
@@ -452,7 +447,7 @@ final class StashScreen extends Screen {
 
     private void header(GuiGraphics g, int x, int y, int w, String label, boolean arrow) {
         g.fillGradient(x,y,x+w,y+18,0xff384145,0xff111518);
-        text(g,label,x+4,y+1,1.94f,WHITE);
+        text(g,label,x+4,y+1,1.875f,WHITE);
         if (arrow) right(g,">",x+w-5,y+2,1.6f,DIM);
     }
 
@@ -528,10 +523,15 @@ final class StashScreen extends Screen {
         slot(g,65,652,312,127,"主武器 (背部)",null);
         slot(g,433,652,128,127,"刀鞘",null);
         int y = layout.bottom()-53;
-        text(g,"负重   -- kg",34,y,1.9f,0xffa5cfb1);
-        text(g,"✚  --",193,y,2.4f,0xffbcdd54);
-        text(g,"水分  --",321,y,2,BLUE);
-        text(g,"能量  --",467,y,2,0xffded5ac);
+        text(g,"负重",34,y,1.9f,0xffa5cfb1);
+        text(g,"--",78,y-7,3.5f,0xffa5cfb1);
+        text(g,"kg",110,y,1.9f,0xffa5cfb1);
+        text(g,"✚",193,y-2,2.4f,0xffbcdd54);
+        text(g,"--",226,y-7,3.5f,0xffbcdd54);
+        text(g,"水分",321,y,2,BLUE);
+        text(g,"--",365,y-7,3.5f,BLUE);
+        text(g,"能量",467,y,2,0xffded5ac);
+        text(g,"--",511,y-7,3.5f,0xffded5ac);
     }
 
     private void clip(GuiGraphics g, int x, int y, int w, int h) {
@@ -686,9 +686,9 @@ final class StashScreen extends Screen {
         int top = Math.round((m.m31()+y*m.m11())*gui)+2;
         int bottom = Math.round((m.m31()+(y+h)*m.m11())*gui)-3;
         int width = right-Math.round((m.m30()+x*m.m00())*gui)-3;
-        float scale = Math.clamp(1.55f*m.m00()*gui,1.5f,3f);
+        int px = fontPx(g,1.5f);
         String label = name(item);
-        if (font.width(label)*scale > width) {
+        if (labels.width(font,label,px) > width) {
             label = switch (item.template().key()) {
                 case "mceft:cell" -> "电池";
                 case "mceft:flask" -> "水壶";
@@ -700,20 +700,16 @@ final class StashScreen extends Screen {
         }
         pose.pushPose();
         pose.last().pose().identity().translation(0,0,m.m32()).scale(1/gui,1/gui,1);
-        if ((w>80 || h>80) && bottom-top >= 16*scale) {
-            shadowLabel(g,font.plainSubstrByWidth(label,(int)(width/scale)),right,top,scale,WHITE);
+        if ((w>80 || h>80) && bottom-top >= 2*px+2) {
+            labels.draw(g,font,labels.fit(font,label,px,width),right,top,px,WHITE,true,true);
         }
         String amount = amount(item);
         if (!amount.isEmpty()) {
-            float digits = Math.max(1f,Math.min(scale,(float)width/Math.max(1,font.width(amount))));
-            shadowLabel(g,amount,right,bottom-Math.round(8*digits),digits,item.template().capacity()>0?0xffff8757:GOLD);
+            int digits = px;
+            while (digits>7 && labels.width(font,amount,digits)>width) digits--;
+            labels.draw(g,font,amount,right,bottom-digits,digits,item.template().capacity()>0?0xffff8757:GOLD,true,true);
         }
         pose.popPose();
-    }
-
-    private void shadowLabel(GuiGraphics g,String label,int x,int y,float scale,int color) {
-        right(g,label,x+1,y+1,scale,0xff080909);
-        right(g,label,x,y,scale,color);
     }
 
     private void icon(GuiGraphics g, Entry i, int x, int y, int w, int h, boolean rotated) {
@@ -825,7 +821,7 @@ final class StashScreen extends Screen {
         g.fill(x,y,x+w,y+h,0xff050607);
         g.fill(x+2,y+2,x+w-2,y+27,0xff24292c);
         outline(g,x,y,w,h,GOLD);
-        text(g,font.plainSubstrByWidth(name(bag),(w-52)/2),x+9,y+5,1.8f,WHITE);
+        text(g,labels.fit(font,name(bag),fontPx(g,1.8f),(int)((w-52)*pixels(g))),x+9,y+5,1.8f,WHITE);
         g.fill(closeX,closeY,closeX+30,closeY+23,0xff641c18);
         text(g,"×",closeX+9,closeY+4,1.8f,WHITE);
         g.pose().pushPose();
@@ -842,7 +838,7 @@ final class StashScreen extends Screen {
         g.fill(560,y,1360,y+516,0xff050607);
         g.fill(562,y+2,1358,y+24,0xff24292c);
         frame(g,560,y,800,516);
-        text(g,font.plainSubstrByWidth(name(i),375),572,y+5,1.8f,WHITE);
+        text(g,labels.fit(font,name(i),fontPx(g,1.8f),(int)(750*pixels(g))),572,y+5,1.8f,WHITE);
         g.fill(1328,y+3,1356,y+22,0xff641c18);
         text(g,"×",1336,y+5,1.8f,WHITE);
         var t = i.template();
