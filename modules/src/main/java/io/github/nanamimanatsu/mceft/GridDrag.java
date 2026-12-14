@@ -3,6 +3,7 @@ package io.github.nanamimanatsu.mceft;
 import io.github.nanamimanatsu.mceft.domain.Placement.Grid;
 import io.github.nanamimanatsu.mceft.domain.Placement.Rotation;
 import io.github.nanamimanatsu.mceft.domain.Size;
+import io.github.nanamimanatsu.mceft.domain.Layout;
 import io.github.nanamimanatsu.mceft.storage.StashService.Entry;
 import io.github.nanamimanatsu.mceft.storage.StashService;
 import java.util.Set;
@@ -64,12 +65,49 @@ record GridDrag(Entry item, int dx, int dy, Rotation rotation) {
 
     String insertInto(Entry bag, List<Entry> items) {
         if (bag.id().equals(item.container()) || wouldCycle(bag.id(),items)) return null;
-        var grids = bag.template().layout().grids();
+        return firstSpace(bag.id(),bag.template().layout(),items);
+    }
+
+    // Follow ownership through open nested windows, independent of their screen coordinates.
+    static String quickMove(Entry source, StashService.View view) {
+        if (source.slot()!=null) return "unequip "+source.id();
+        var entries=view.items();
+        var root=source;
+        for (int depth=0;root.container()!=null;depth++) {
+            if (depth>=entries.size()) return null;
+            UUID parent=root.container();
+            root=entries.stream().filter(e -> e.id().equals(parent)).findFirst().orElse(null);
+            if (root==null) return null;
+        }
+        var drag=new GridDrag(source,0,0,source.grid().rotation());
+        if (root.slot()!=null) return drag.transferTo(null,view.layout(),entries);
+        for (String slot : List.of("bag","rig","secure")) {
+            for (var dest:entries) {
+                if (!slot.equals(dest.slot())) continue;
+                var command=drag.transferTo(dest.id(),dest.template().layout(),entries);
+                if (command!=null) return command;
+            }
+        }
+        return null;
+    }
+
+    private String transferTo(UUID parent,Layout layout,List<Entry> entries) {
+        for (var other:entries) {
+            if (other.grid()!=null && Objects.equals(parent,other.container()) && canMerge(other))
+                return "merge "+item.id()+" "+other.id();
+        }
+        String command=firstSpace(parent,layout,entries);
+        if (command!=null || !item.template().rotatable()) return command;
+        return rotate().firstSpace(parent,layout,entries);
+    }
+
+    private String firstSpace(UUID parent,Layout layout,List<Entry> items) {
+        var grids = layout.grids();
         var size = item.template().footprint(rotation);
         for (var key : grids.keySet().stream().sorted(java.util.Comparator
                 .comparing((String k) -> !k.equals("main")).thenComparing(k -> k)).toList()) {
             var area = grids.get(key);
-            var s = new Surface(bag.id(),key,area,0,0,1);
+            var s = new Surface(parent,key,area,0,0,1);
             for (int row=0;row<=area.height()-size.height();row++) {
                 for (int col=0;col<=area.width()-size.width();col++) {
                     var grid = target(s,col+dx,row+dy,items);
