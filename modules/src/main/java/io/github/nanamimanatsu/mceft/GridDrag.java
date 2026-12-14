@@ -72,9 +72,20 @@ record GridDrag(Entry item, int dx, int dy, Rotation rotation) {
                 && slot.equals(StashService.equipmentSlot(item.template())) && !occupied.contains(slot);
     }
 
+    boolean canMerge(Entry other) {
+        return other!=null && !item.id().equals(other.id()) && item.template().equals(other.template())
+                && item.charge()==other.charge() && item.quantity()<=other.template().maxStack()-other.quantity();
+    }
+
     String command(Surface s, Grid destination) {
+        return command(s,destination,false);
+    }
+
+    String command(Surface s, Grid destination, boolean split) {
         if (destination == null || (s.includes(item) && item.grid().equals(destination))) return null;
-        return "move " + item.id() + " " + (s.parent()==null ? "root" : s.parent()) + " "
+        if (split && (item.quantity()<2 || (s.includes(item) && s.overlaps(item,destination.x(),destination.y(),
+                item.template().footprint(rotation).width(),item.template().footprint(rotation).height())))) return null;
+        return (split ? "split " : "move ") + item.id() + " " + (s.parent()==null ? "root" : s.parent()) + " "
                 + destination.name() + " " + destination.x() + " " + destination.y()
                 + (rotation == Rotation.NORMAL ? " 0" : " 90");
     }

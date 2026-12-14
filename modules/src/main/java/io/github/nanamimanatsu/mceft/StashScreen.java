@@ -14,6 +14,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.*;
 
 import static io.github.nanamimanatsu.mceft.StashLayout.*;
+import static org.lwjgl.glfw.GLFW.*;
 
 /** Server snapshots supply the stash and equipped containers. */
 final class StashScreen extends Screen {
@@ -36,6 +37,8 @@ final class StashScreen extends Screen {
     private Entry hovered;
     private GridDrag held;
     private boolean dragging;
+    private boolean split;
+    private StashAmount draft;
     private boolean validDrop;
     private final Map<UUID,String> insertions = new HashMap<>();
     private int pressX, pressY;
@@ -49,6 +52,7 @@ final class StashScreen extends Screen {
     StashScreen() { super(Component.literal("物资整备")); }
 
     @Override protected void init() {
+        draft = null;
         menu = null;
         cancelDrag();
         layout = StashLayout.fit(width, height);
@@ -60,6 +64,7 @@ final class StashScreen extends Screen {
     @Override public boolean isPauseScreen() { return false; }
 
     @Override public void onClose() {
+        if (draft != null) { draft=null; return; }
         if (held != null) { cancelDrag(); return; }
         if (menu != null) { menu = null; return; }
         if (selected != null) selected = null;
@@ -81,6 +86,7 @@ final class StashScreen extends Screen {
         firstClick = null;
         cancelDrag();
         menu = null;
+        draft = null;
         last = view;
         items = view.items().stream().filter(i -> i.container() == null && i.slot() == null && i.grid().name().equals("main"))
                 .sorted(Comparator.comparingInt((Entry i) -> i.grid().y()).thenComparingInt(i -> i.grid().x())).toList();
@@ -142,6 +148,7 @@ final class StashScreen extends Screen {
         insertions.clear();
         held = null;
         dragging = false;
+        split = false;
     }
 
     private void prepareDrag() {
@@ -160,7 +167,22 @@ final class StashScreen extends Screen {
         return entry==null ? null : insertions.get(entry.id());
     }
 
+    private String dropCommand(int x,int y) {
+        var target=at(x,y);
+        if (!split) {
+            if (held.canMerge(target)) return "merge "+held.item().id()+" "+target.id();
+            if (target!=null && insertions.containsKey(target.id())) return insertions.get(target.id());
+            if (held.canEquip(slotAt(x,y),equipped.keySet())) return "equip "+held.item().id();
+        }
+        var s=surface(x,y);
+        return held.command(s,held.target(s,x,y,last.items()),split);
+    }
+
     @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (draft!=null) {
+            if (button==0 && draft.sliding) draft.slide(layout.x(mx));
+            return true;
+        }
         if (button!=0 || held==null) return false;
         dragX=layout.x(mx);
         dragY=layout.y(my);
@@ -171,7 +193,23 @@ final class StashScreen extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scan, int mods) {
-        if (held != null && key == org.lwjgl.glfw.GLFW.GLFW_KEY_R) {
+        if (draft!=null) {
+            switch (key) {
+                case GLFW_KEY_ESCAPE -> draft=null;
+                case GLFW_KEY_ENTER, GLFW_KEY_KP_ENTER -> acceptAmount();
+                case GLFW_KEY_BACKSPACE, GLFW_KEY_DELETE -> draft.erase();
+                case GLFW_KEY_LEFT, GLFW_KEY_DOWN -> draft.step(-1);
+                case GLFW_KEY_RIGHT, GLFW_KEY_UP -> draft.step(1);
+                case GLFW_KEY_A -> { if ((mods & GLFW_MOD_CONTROL)!=0) draft.selected=true; }
+                default -> { }
+            }
+            return true;
+        }
+        if (held!=null && (key==GLFW_KEY_LEFT_CONTROL || key==GLFW_KEY_RIGHT_CONTROL)) {
+            split=held.item().template().maxStack()>1;
+            return true;
+        }
+        if (held != null && key == GLFW_KEY_R) {
             if (held.item().template().rotatable()) {
                 held = held.rotate();
                 prepareDrag();
@@ -181,29 +219,69 @@ final class StashScreen extends Screen {
         return super.keyPressed(key,scan,mods);
     }
 
-    @Override public boolean mouseReleased(double mx, double my, int button) {
-        if (held==null || button!=0) return false;
-        var move = held;
-        boolean drop = dragging;
-        String insertion = insertionAt(layout.x(mx),layout.y(my));
-        cancelDrag();
-        if (Mceft.INBOX.waiting() || last != Mceft.INBOX.view()) return true;
-        int x = layout.x(mx), y = layout.y(my);
-        if (!drop) {
-            if (at(x,y)==move.item()) return inspect(move.item());
+    @Override public boolean keyReleased(int key,int scan,int mods) {
+        if (held!=null && (key==GLFW_KEY_LEFT_CONTROL || key==GLFW_KEY_RIGHT_CONTROL)) {
+            split=false;
             return true;
         }
-        var s = surface(x,y);
-        var command = insertion!=null ? insertion
-                : move.canEquip(slotAt(x,y),equipped.keySet()) ? "equip " + move.item().id()
-                : move.command(s,move.target(s,x,y,last.items()));
-        if (command!=null) PacketDistributor.sendToServer(Mceft.INBOX.begin(command));
+        return super.keyReleased(key,scan,mods);
+    }
+
+    @Override public boolean mouseReleased(double mx, double my, int button) {
+        if (draft!=null) {
+            if (button==0) draft.sliding=false;
+            return true;
+        }
+        if (held==null || button!=0) return false;
+        int x=layout.x(mx), y=layout.y(my);
+        try {
+            if (Mceft.INBOX.waiting() || last!=Mceft.INBOX.view()) return true;
+            if (!dragging) {
+                if (at(x,y)==held.item()) return inspect(held.item());
+                return true;
+            }
+            String command=dropCommand(x,y);
+            if (split) draft=StashAmount.split(command,held.item().quantity(),x,y,layout.height());
+            else if (command!=null) PacketDistributor.sendToServer(Mceft.INBOX.begin(command));
+        } finally {
+            cancelDrag();
+        }
         return true;
     }
 
+    @Override public boolean charTyped(char c,int mods) {
+        if (draft==null) return super.charTyped(c,mods);
+        draft.type(c);
+        return true;
+    }
+
+    private void acceptAmount() {
+        String command=draft.command();
+        if (command==null) return;
+        draft=null;
+        if (!Mceft.INBOX.waiting() && last==Mceft.INBOX.view())
+            PacketDistributor.sendToServer(Mceft.INBOX.begin(command));
+    }
+
+    private void clickAmount(int x,int y,int button) {
+        int u=x-draft.x, v=y-draft.y;
+        if (button==1 || (u>=390 && u<420 && v>=0 && v<21)) draft=null;
+        else if (u>=266 && u<400 && v>=162 && v<184) acceptAmount();
+        else if (u>=345 && u<407 && v>=81 && v<113) draft.selected=true;
+        else if (u>=15 && u<342 && v>=76 && v<127) {
+            draft.sliding=true;
+            draft.slide(x);
+        }
+    }
+
     @Override public boolean mouseClicked(double mx, double my, int button) {
+        return click(mx,my,button,hasControlDown(),hasAltDown());
+    }
+
+    boolean click(double mx,double my,int button,boolean ctrl,boolean alt) {
         int x = layout.x(mx), y = layout.y(my);
         if (button != 0 && button != 1) return false;
+        if (draft!=null) { clickAmount(x,y,button); return true; }
         if (held!=null) {
             if (button==1) { cancelDrag(); firstClick=null; }
             return true;
@@ -220,6 +298,7 @@ final class StashScreen extends Screen {
                         selected = current.item().id();
                         contents = action == StashMenu.Action.OPEN;
                     }
+                    case USE -> draft=StashAmount.use(current.item(),x,y,layout.height());
                     case EQUIP, UNEQUIP -> toggle(current.item());
                 }
                 return true;
@@ -230,7 +309,10 @@ final class StashScreen extends Screen {
         if (selected != null) {
             int actionY = layout.height()/2+86;
             if (!contents && button == 0 && x >= 876 && x < 1044 && y >= actionY && y < actionY+34) {
-                last.items().stream().filter(i -> i.id().equals(selected)).findFirst().ifPresent(this::toggle);
+                last.items().stream().filter(i -> i.id().equals(selected)).findFirst().ifPresent(i -> {
+                    if (i.template().capacity()>0) draft=StashAmount.use(i,x,y,layout.height());
+                    else toggle(i);
+                });
                 return true;
             }
             if (button == 0 && x >= closeX && x < closeX+32 && y >= closeY && y < closeY+26) onClose();
@@ -246,13 +328,14 @@ final class StashScreen extends Screen {
             if (hit!=null) menu = StashMenu.at(hit,x,y,layout.height());
             return true;
         }
-        if (hit!=null && hasAltDown()) {
+        if (hit!=null && alt) {
             firstClick = null;
             toggle(hit);
             return true;
         }
         if (hit != null && hit.grid()!=null) {
             var s = surface(x,y);
+            split=ctrl && hit.template().maxStack()>1;
             held = new GridDrag(hit,s.col(x)-hit.grid().x(),s.row(y)-hit.grid().y(),hit.grid().rotation());
             dragX=pressX=x;
             dragY=pressY=y;
@@ -287,7 +370,7 @@ final class StashScreen extends Screen {
     private int maxEquipmentScroll() { return Math.max(0, panel.bottom() - layout.bottom()); }
 
     @Override public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
-        if (menu!=null) return true;
+        if (draft!=null || menu!=null) return true;
         if (last == null || selected != null) return false;
         firstClick = null;
         int x = layout.x(mx), y = layout.y(my), delta = (int)Math.round(vertical * CELL);
@@ -365,9 +448,8 @@ final class StashScreen extends Screen {
         g.fillGradient(621,49,1216,bottom,0x6026444a,0x70030607);
         g.fill(617,49,621,bottom,0xff111e26);
         frame(g,11,48,1897,bottom-48);
-        if (dragging) validDrop = insertionAt(dragX,dragY)!=null || held.canEquip(slotAt(dragX,dragY),equipped.keySet())
-                || held.target(surface(dragX,dragY),dragX,dragY,last.items()) != null;
-        hovered = menu == null && selected == null && !dragging ? at(x,y) : null;
+        if (dragging) validDrop = dropCommand(dragX,dragY)!=null;
+        hovered = draft == null && menu == null && selected == null && !dragging ? at(x,y) : null;
         equipment(g);
         containers(g);
         stash(g);
@@ -381,6 +463,9 @@ final class StashScreen extends Screen {
                 if (contents) containerWindow(g,i);
                 else detail(g,i);
             });
+        }
+        if (draft!=null) {
+            drawAmount(g,x,y);
         } else if (menu != null) {
             drawMenu(g,x,y);
         } else if (hovered != null) {
@@ -394,6 +479,42 @@ final class StashScreen extends Screen {
             labels.draw(g,font,label,tx+10,ty+8,px,WHITE,false,false);
         }
         p.popPose();
+    }
+
+    private void drawAmount(GuiGraphics g,int mx,int my) {
+        var d=draft;
+        int x=d.x, y=d.y, w=StashAmount.WIDTH, h=StashAmount.HEIGHT;
+        g.fill(0,0,WIDTH,layout.height(),0x73000000);
+        g.fill(x,y,x+w,y+h,0xff030404);
+        g.fill(x+2,y+2,x+w-2,y+20,0xff1c1e1f);
+        outline(g,x,y,w,h,0xff5a6163);
+        text(g,d.title,x+8,y+3,1.75f,WHITE);
+        g.fill(x+390,y+2,x+418,y+19,0xff581716);
+        text(g,"×",x+399,y+2,1.8f,WHITE);
+        g.fill(x+10,y+76,x+410,y+127,0xff201c1d);
+        int left=x+30, line=y+97;
+        g.fill(left,line,left+301,line+3,0xff545254);
+        int ticks=Math.min(d.max,61);
+        for (int j=0;j<ticks;j++) {
+            int u=left+(ticks==1 ? 300 : j*300/(ticks-1));
+            g.fill(u,line,u+2,line+3,WHITE);
+        }
+        int knob=left+d.knob();
+        g.fill(knob-8,line+7,knob+9,line+24,0xff363536);
+        g.fill(knob-1,line+12,knob+1,line+18,WHITE);
+        g.fill(x+346,y+84,x+404,y+109,0xff070707);
+        String value=d.digits();
+        int px=fontPx(g,2.2f);
+        while (px>8 && labels.width(font,value,px)>54*pixels(g)) px--;
+        int width=Math.round(labels.width(font,value,px)/pixels(g));
+        int start=x+375-width/2;
+        if (d.selected) g.fill(start-1,y+86,start+width+2,y+107,0xff557a9d);
+        boolean valid=d.command()!=null;
+        labels.draw(g,font,value,start,y+96-Math.round(px/pixels(g)/2),px,valid ? WHITE : 0xffff766a,false,false);
+        if (!valid) text(g,"请输入 1 – "+d.max,x+20,y+165,1.6f,0xffff887d);
+        boolean hot=mx>=x+266 && mx<x+400 && my>=y+162 && my<y+184;
+        g.fill(x+266,y+162,x+400,y+184,hot && valid ? 0xff454d50 : 0xff191b1c);
+        text(g,"接受",x+320,y+166,1.625f,valid ? WHITE : DIM);
     }
 
     private void drawMenu(GuiGraphics g,int mx,int my) {
@@ -673,7 +794,7 @@ final class StashScreen extends Screen {
             default -> 0xff353a3e;
         };
         g.fillGradient(x,y,x+w,y+h,color,0xff191e22);
-        if (dragging && insertions.containsKey(i.id())) g.fill(x,y,x+w,y+h,0x667c7604);
+        if (dragging && !split && insertions.containsKey(i.id())) g.fill(x,y,x+w,y+h,0x667c7604);
         icon(g,i,x,y,w,h,i.grid()!=null && i.grid().rotation()==Placement.Rotation.QUARTER_TURN);
         itemLabels(g,i,x,y,w,h);
     }
@@ -728,7 +849,7 @@ final class StashScreen extends Screen {
         var s = surface(x,y);
         var size = held.item().template().footprint(held.rotation());
         // The destination snaps to the grid. The icon moves continuously with the pointer.
-        boolean insert = insertionAt(x,y)!=null;
+        boolean insert = !split && insertionAt(x,y)!=null;
         if (s != null && !insert) {
             int col = s.col(x)-held.dx(), row = s.row(y)-held.dy();
             int x0 = Math.round(s.left()+Math.max(0,col)*s.pitch());
@@ -745,7 +866,10 @@ final class StashScreen extends Screen {
         boolean equip = held.canEquip(slotAt(x,y),equipped.keySet());
         int color = validDrop ? 0xff73eb99 : 0xffff6256;
         icon(g,held.item(),left,top,w,h,held.rotation()==Placement.Rotation.QUARTER_TURN);
-        String hint = equip ? "松开装备" : insert ? "放入容器" : validDrop ? "松开放置" : "不可放置";
+        if (split && validDrop) {
+            text(g,"÷",left+w-8,top-6,2.2f,color);
+        }
+        String hint = split ? (validDrop ? "松开拆分" : "请选择空格") : held.canMerge(at(x,y)) ? "松开合并" : equip ? "松开装备" : insert ? "放入容器" : validDrop ? "松开放置" : "不可放置";
         if (!equip && held.item().template().rotatable()) hint += "   R 旋转";
         g.fill(650,53,995,78,0xff10191f);
         text(g,hint+"   Esc 取消",657,57,1.7f,color);
@@ -845,7 +969,10 @@ final class StashScreen extends Screen {
         right(g,String.format(Locale.ROOT,"%.3f kg",t.weightGrams()*(double)i.quantity()/1000),1342,y+35,1.8f,WHITE);
         StashIcons.draw(g,t,818,y+38,284);
         g.fill(562,y+340,1358,y+383,0xff1c2022);
-        if (i.container()==null && StashService.equipmentSlot(t) != null) {
+        if (t.capacity()>0) {
+            g.fill(876,y+344,1044,y+378,i.remaining()>0 ? 0xff285463 : 0xff222628);
+            text(g,"使用",944,y+352,2f,i.remaining()>0 ? WHITE : DIM);
+        } else if (i.container()==null && StashService.equipmentSlot(t) != null) {
             boolean enabled = StashMenu.canToggle(i,equipped.keySet());
             g.fill(876,y+344,1044,y+378,enabled ? 0xff285463 : 0xff222628);
             text(g,i.slot()==null ? "装备" : "卸下回仓",924,y+352,2f,enabled ? WHITE : DIM);

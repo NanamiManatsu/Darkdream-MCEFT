@@ -10,7 +10,7 @@ record StashMenu(Entry item, int x, int y, List<Action> rows) {
     static final int WIDTH = 144, ROW = 22;
 
     enum Action {
-        INSPECT("i","查看"), EQUIP("+","装备"), UNEQUIP("−","解除装备"), OPEN(">","打开");
+        INSPECT("i","查看"), USE("↑","使用"), EQUIP("+","装备"), UNEQUIP("−","解除装备"), OPEN(">","打开");
         final String icon, label;
         Action(String icon,String label) { this.icon = icon; this.label = label; }
     }
@@ -18,6 +18,7 @@ record StashMenu(Entry item, int x, int y, List<Action> rows) {
     static StashMenu at(Entry item,int x,int y,int height) {
         var actions = new ArrayList<Action>();
         actions.add(Action.INSPECT);
+        if (item.template().capacity()>0) actions.add(Action.USE);
         if (StashService.equipmentSlot(item.template()) != null)
             actions.add(item.slot()==null ? Action.EQUIP : Action.UNEQUIP);
         if (!item.template().layout().grids().isEmpty()) actions.add(Action.OPEN);
@@ -32,7 +33,11 @@ record StashMenu(Entry item, int x, int y, List<Action> rows) {
     }
 
     boolean enabled(Action action,Set<String> occupied) {
-        return rows.contains(action) && (action==Action.OPEN || action==Action.INSPECT || canToggle(item,occupied));
+        return rows.contains(action) && switch (action) {
+            case USE -> item.remaining()>0;
+            case OPEN, INSPECT -> true;
+            case EQUIP, UNEQUIP -> canToggle(item,occupied);
+        };
     }
 
     Action hit(int mx,int my) {
