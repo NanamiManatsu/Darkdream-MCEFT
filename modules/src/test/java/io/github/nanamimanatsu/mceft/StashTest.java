@@ -89,6 +89,55 @@ class StashTest {
         assertFalse(StashMenu.at(empty,0,0,1080).enabled(StashMenu.Action.USE,Set.of()));
     }
 
+    @Test void floatingWindowsFocusClampAndPruneByInstance() throws IOException {
+        var v=seed(a);
+        var bag=v.items().stream().filter(i -> i.id().equals(item(v,"canvas_pack"))).findFirst().orElseThrow();
+        var box=v.items().stream().filter(i -> i.id().equals(item(v,"safe_case"))).findFirst().orElseThrow();
+        var windows=new StashWindows();
+        windows.open(bag,1200);
+        var w=windows.front();
+        int gap=(int)w.left()+4*63+2;
+        assertNull(w.surface(gap,w.top()));
+        assertEquals("side",w.surface(gap+7,w.top()).name());
+        windows.open(box,1200);
+        assertTrue(windows.press(gap,w.top(),0));
+        assertSame(w,windows.front());
+        windows.open(box,1200);
+        assertEquals(2,windows.layers().size());
+        var b=windows.front();
+        assertTrue(windows.press(b.x()+5,b.y()+5,0));
+        windows.drag(w.x()+5,w.y()+5,1200);
+        assertEquals(box.id(),windows.at(w.x()+10,w.y()+10).id());
+        windows.drag(2500,1800,1200);
+        windows.release();
+        windows.sync(v.items(),1080);
+        assertEquals(1078,windows.front().y()+windows.front().h());
+        assertEquals(1918,windows.front().x()+windows.front().w());
+        windows.sync(List.of(bag),1080);
+        assertEquals(bag.id(),windows.front().id());
+        assertTrue(windows.press(w.x()+w.w()-10,w.y()+10,0));
+        assertNull(windows.front());
+    }
+
+    @Test void nestedContainerAcceptsContentsButRejectsItsAncestor() throws IOException {
+        var v=seed(a);
+        var id=item(v,"canvas_pack");
+        var caseId=item(v,"safe_case");
+        var nested=send(v,"move "+caseId+" "+id+" main 0 0 0").view();
+        var bag=nested.items().stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow();
+        var box=nested.items().stream().filter(i -> i.id().equals(caseId)).findFirst().orElseThrow();
+        assertEquals(id,box.container());
+        var drag=new GridDrag(bag,0,0,Placement.Rotation.NORMAL);
+        assertNull(drag.insertInto(bag,nested.items()));
+        assertNull(drag.insertInto(box,nested.items()));
+        var surface=new GridDrag.Surface(caseId,"main",new Size(3,3),0,0,63);
+        assertNull(drag.target(surface,0,0,nested.items()));
+        assertEquals("rejected",send(nested,"move "+id+" "+caseId+" main 0 0 0").status());
+        var flask=nested.items().stream().filter(i -> i.id().equals(item(v,"flask"))).findFirst().orElseThrow();
+        var cmd=new GridDrag(flask,0,0,Placement.Rotation.NORMAL).insertInto(box,nested.items());
+        assertEquals("saved",send(nested,cmd).status());
+    }
+
     @Test void doubleClickRequiresSameContainerWithinWindow() {
         var id = UUID.randomUUID();
         var first = new StashLayout.Click(id, 100);

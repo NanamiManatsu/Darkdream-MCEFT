@@ -38,7 +38,7 @@ record GridDrag(Entry item, int dx, int dy, Rotation rotation) {
     }
 
     Grid target(Surface s, int x, int y, List<Entry> items) {
-        if (s == null || !s.contains(x,y) || item.id().equals(s.parent())) return null;
+        if (s == null || !s.contains(x,y) || wouldCycle(s.parent(),items)) return null;
         int col = s.col(x)-dx, row = s.row(y)-dy;
         var size = item.template().footprint(rotation);
         if (col<0 || row<0 || col+size.width()>s.area.width() || row+size.height()>s.area.height()) return null;
@@ -48,9 +48,22 @@ record GridDrag(Entry item, int dx, int dy, Rotation rotation) {
         return new Grid(s.name,col,row,rotation);
     }
 
-    // Only top-level targets are visible here. A descendant cannot become its own ancestor.
+    // A floating window can target any descendant. Reject broken paths as well as cycles.
+    private boolean wouldCycle(UUID parent,List<Entry> items) {
+        if (parent==null || item.template().layout().grids().isEmpty()) return false;
+        for (int n=0;n<items.size();n++) {
+            if (item.id().equals(parent)) return true;
+            Entry ancestor=null;
+            for (var entry:items) if (entry.id().equals(parent)) { ancestor=entry; break; }
+            if (ancestor==null) return true;
+            parent=ancestor.container();
+            if (parent==null) return false;
+        }
+        return true;
+    }
+
     String insertInto(Entry bag, List<Entry> items) {
-        if (bag.container()!=null || bag.id().equals(item.id()) || bag.id().equals(item.container())) return null;
+        if (bag.id().equals(item.container()) || wouldCycle(bag.id(),items)) return null;
         var grids = bag.template().layout().grids();
         var size = item.template().footprint(rotation);
         for (var key : grids.keySet().stream().sorted(java.util.Comparator
