@@ -47,7 +47,11 @@ public final class StashIcons {
         event.registerReloadListener((ResourceManagerReloadListener) manager -> clear());
     }
 
+    private static int generation;
+    static int generation() { return generation; }
+
     static void clear() {
+        generation++;
         GENERATED.forEach(Minecraft.getInstance().getTextureManager()::release);
         GENERATED.clear();
         CACHE.clear();

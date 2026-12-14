@@ -15,7 +15,7 @@ import java.util.TreeSet;
 final class StashType {
     private static final FontRenderContext CONTEXT = new FontRenderContext(null,true,true);
     static int pixels(float logicalSize,float scale) {
-        return Math.clamp(Math.round(logicalSize*scale),scale<0.7f ? 9 : 11,96);
+        return Math.clamp(Math.round(logicalSize*scale),scale<0.6f ? 9 : 11,96);
     }
 
     private final Map<Integer,Font[]> sizes = new HashMap<>();
@@ -38,7 +38,14 @@ final class StashType {
 
     record Line(int width,BufferedImage mask) {}
 
-    Line raster(String text,int px) {
+    private record Run(int[] points,Font[] fonts,float[] offsets,int advance) {}
+
+    int measure(String text,int px) {
+        var run = layout(text,px);
+        return run==null ? -1 : run.advance();
+    }
+
+    private Run layout(String text,int px) {
         if (px < 1 || px > 96 || text.length()>512 || text.isEmpty()) return null;
         var points = text.codePoints().toArray();
         var fonts = new Font[points.length];
@@ -48,11 +55,20 @@ final class StashType {
             Font f = face(points[j],px);
             if (f==null) return null;
             fonts[j]=f;
-            offsets[j]=width;
+            offsets[j]=Character.isIdeographic(points[j]) ? Math.round(width) : width;
             width += (float)f.getStringBounds(Character.toString(points[j]),CONTEXT).getWidth();
         }
         int advance = Math.round(width);
-        if (advance>2040) return null;
+        return advance>2040 ? null : new Run(points,fonts,offsets,advance);
+    }
+
+    Line raster(String text,int px) {
+        var run = layout(text,px);
+        if (run==null) return null;
+        int advance=run.advance();
+        var points=run.points();
+        var fonts=run.fonts();
+        var offsets=run.offsets();
         var mask = new BufferedImage(advance+6,px*2,BufferedImage.TYPE_INT_ARGB);
         var g = mask.createGraphics();
         try {
