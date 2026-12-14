@@ -17,6 +17,75 @@ import io.github.nanamimanatsu.mceft.storage.RaidStore;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StashTest {
+    private static StashService.Entry entry(View v, UUID id) {
+        return v.items().stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow();
+    }
+
+    @Test void quickMoveNeedsEquipmentAndUsesTheOppositeSide() throws IOException {
+        var v=seed(a);
+        var flask=item(v,"flask");
+        var bag=item(v,"canvas_pack");
+        assertNull(GridDrag.quickMove(entry(v,flask),v));
+        var worn=send(v,"equip "+bag).view();
+        var cmd=GridDrag.quickMove(entry(worn,flask),worn);
+        assertEquals("move "+flask+" "+bag+" main 0 0 0",cmd);
+        var inside=send(worn,cmd).view();
+        assertEquals(bag,entry(inside,flask).container());
+        assertEquals("stale",send(worn,cmd).status());
+        var back=send(inside,GridDrag.quickMove(entry(inside,flask),inside)).view();
+        assertNull(entry(back,flask).container());
+        assertEquals(60,entry(back,flask).remaining());
+        var off=send(back,GridDrag.quickMove(entry(back,bag),back)).view();
+        assertNull(entry(off,bag).slot());
+    }
+
+    @Test void quickMoveSkipsUnavailableSlots() throws IOException {
+        var v=seed(a);
+        var flask=item(v,"flask");
+        var box=item(v,"safe_case");
+        var rig=item(v,"field_rig");
+        var secure=send(v,"equip "+box).view();
+        assertTrue(GridDrag.quickMove(entry(secure,flask),secure).startsWith("move "+flask+" "+box+" "));
+        var equipped=send(secure,"equip "+rig).view();
+        var cmd=GridDrag.quickMove(entry(equipped,flask),equipped);
+        assertTrue(cmd.startsWith("move "+flask+" "+rig+" "));
+        assertEquals("saved",send(equipped,cmd).status());
+    }
+
+    @Test void quickMoveMergesWholeStackAndPreservesQuantity() throws IOException {
+        var v=seed(a);
+        var bag=item(v,"canvas_pack");
+        var stack=item(v,"ceramic_bead");
+        var worn=send(v,"equip "+bag).view();
+        var split=send(worn,"split "+stack+" "+bag+" main 0 0 0 3").view();
+        var part=split.items().stream().filter(i -> bag.equals(i.container())).findFirst().orElseThrow();
+        var cmd=GridDrag.quickMove(entry(split,stack),split);
+        assertEquals("merge "+stack+" "+part.id(),cmd);
+        var result=send(split,cmd).view();
+        assertEquals(8,entry(result,part.id()).quantity());
+        assertEquals(v.items().size(),result.items().size());
+    }
+
+    @Test void quickMoveFollowsNestedOwnershipAndSkipsFullContainers() throws IOException {
+        var v=seed(a);
+        var bag=item(v,"canvas_pack");
+        var box=item(v,"safe_case");
+        var flask=item(v,"flask");
+        var worn=send(v,"equip "+bag).view();
+        var nested=send(worn,"move "+box+" "+bag+" main 0 0 0").view();
+        var deep=send(nested,"move "+flask+" "+box+" main 0 0 0").view();
+        var cmd=GridDrag.quickMove(entry(deep,flask),deep);
+        assertTrue(cmd.startsWith("move "+flask+" root main "));
+        var back=send(deep,cmd).view();
+        assertNull(entry(back,flask).container());
+        var rig=item(v,"field_rig");
+        assertEquals("move "+rig+" "+bag+" main 2 0 90",GridDrag.quickMove(entry(back,rig),back));
+        var blocked=send(back,"move "+item(v,"cell")+" "+bag+" main 2 0 0").view();
+        assertNull(GridDrag.quickMove(entry(blocked,rig),blocked));
+        var equipped=send(blocked,"equip "+rig).view();
+        assertTrue(GridDrag.quickMove(entry(equipped,flask),equipped).startsWith("move "+flask+" "+bag+" "));
+    }
+
     @Test void splitDefaultsAndSliderStayWithinBounds() {
         assertNull(StashAmount.split("split id",1,0,0,1080));
         for (int n : new int[]{2,3,8,15,30,60}) {
