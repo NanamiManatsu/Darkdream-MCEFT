@@ -16,6 +16,7 @@ import java.util.*;
 
 import static io.github.nanamimanatsu.mceft.StashLayout.*;
 import static org.lwjgl.glfw.GLFW.*;
+import static io.github.nanamimanatsu.mceft.StashSymbols.*;
 
 /** Server snapshots supply the stash and equipped containers. */
 final class StashScreen extends Screen {
@@ -23,7 +24,8 @@ final class StashScreen extends Screen {
     private static final int GOLD = 0xffecce6a, BLUE = 0xff8fd3ea;
     private static final ResourceLocation FRAME = ResourceLocation.parse("mceft:textures/gui/frame.png");
     private static final String[] TABS = {"总览","装备","健康","自定义","技能","地图","任务","成就","转生"};
-    private static final String[] SYMBOLS = {"♟","◆","✚","◉","✦","⌖","▤","★","◇"};
+    private static final StashSymbols[] TAB_ICONS = {PERSON,VEST,HEALTH,SHIRT,SKILL,PIN,TASK,CUP,RETURN};
+    private static final StashSymbols[] FOOT_ICONS = {PERSON,CART,MARKET,PRESET,BOOK,MAIL,SEARCH,BOX};
     private static final String[] FILTERS = {"▦","◇","◈","✚","◐","⚡","◆","▣","▥","☰","✦","◉","⌖","✧","✓"};
     private static final String[] HOTKEYS = {"G","Mb5","1","2","3","4","5","6","7","8","9","0"};
     private static final String[] FOOT = {"角色","商人","市场","预设","手册","消息","调查","扩展"};
@@ -49,6 +51,7 @@ final class StashScreen extends Screen {
     private View last;
     private List<Entry> items = List.of();
     private boolean customFrame;
+    private int iconGeneration = -1;
 
     StashScreen() { super(Component.literal("物资整备")); }
 
@@ -57,7 +60,6 @@ final class StashScreen extends Screen {
         menu = null;
         cancelDrag();
         layout = StashLayout.fit(width, height);
-        customFrame = minecraft.getResourceManager().getResource(FRAME).isPresent();
         equipmentScroll = Math.min(equipmentScroll, maxEquipmentScroll());
         if (last != null) {
             scroll = Math.min(scroll, maxScroll());
@@ -456,8 +458,16 @@ final class StashScreen extends Screen {
     @Override public void render(GuiGraphics g, int mx, int my, float partial) {
         var view = Mceft.INBOX.view();
         if (view == null) { super.onClose(); return; }
+        boolean reload = iconGeneration != StashIcons.generation();
+        if (reload) {
+            labels.clear();
+            customFrame = minecraft.getResourceManager().getResource(FRAME).isPresent();
+        }
+        if (reload || last != view) {
+            for (var i : view.items()) StashIcons.prepare(g, i.template());
+            iconGeneration = StashIcons.generation();
+        }
         sync(view);
-        for (var i : view.items()) StashIcons.prepare(g, i.template());
         int x = layout.x(mx), y = layout.y(my);
         g.fillGradient(0,0,width,height,0xff203444,0xff03070c);
         var p = g.pose();
@@ -567,7 +577,7 @@ final class StashScreen extends Screen {
                 g.fill(x,12+k,x+116+k,13+k,color);
             }
             int ink = active ? 0xff14202e : WHITE;
-            text(g,SYMBOLS[j],x+20,19,1.9f, ink);
+            TAB_ICONS[j].draw(g,x+20,18,ink);
             text(g,TABS[j],x+46,18,2.125f,ink);
         }
         text(g,"返回",1768,11,2.8f,back ? GOLD : WHITE);
@@ -587,7 +597,9 @@ final class StashScreen extends Screen {
         for (int j=0;j<FOOT.length;j++) {
             int x = 1092+j*96;
             g.fill(x,h-30,x+90,h-2,j==0?0xffbab7a0:0xff16191c);
-            text(g,SYMBOLS[j]+" "+FOOT[j],x+10,h-24,1.7f,j==0?0xff101518:DIM);
+            int ink=j==0?0xff101518:DIM;
+            FOOT_ICONS[j].draw(g,x+8,h-25,ink);
+            text(g,FOOT[j],x+32,h-24,1.7f,ink);
         }
         text(g,"⚙",1880,h-27,2.3f,DIM);
     }
@@ -847,7 +859,7 @@ final class StashScreen extends Screen {
         }
         pose.pushPose();
         pose.last().pose().identity().translation(0,0,m.m32()).scale(1/gui,1/gui,1);
-        if ((w>80 || h>80) && bottom-top >= 2*px+2) {
+        if (bottom-top >= 2*px+2) {
             labels.draw(g,font,labels.fit(font,label,px,width),right,top,px,WHITE,true,true);
         }
         String amount = amount(item);

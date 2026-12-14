@@ -16,6 +16,7 @@ final class StashText {
     private record Label(int width,ResourceLocation texture,int w,int h) {}
     private final LinkedHashMap<Key,Label> cache = new LinkedHashMap<>(128,0.75f,true);
     private static final int MAX_PIXELS = 2 * 1024 * 1024;
+    private final LinkedHashMap<Key,Integer> advances = new LinkedHashMap<>(128,0.75f,true);
     private int cachedPixels;
     private StashType type;
     private boolean fallback;
@@ -61,13 +62,27 @@ final class StashText {
         var manager = Minecraft.getInstance().getTextureManager();
         for (var label : cache.values()) if (label.texture()!=null) manager.release(label.texture());
         cache.clear();
+        advances.clear();
         cachedPixels = 0;
     }
 
     int width(Font font,String text,int px) {
         if (text.isEmpty()) return 0;
-        var l = label(text,px);
-        return l.texture()==null ? Math.round(font.width(text)*px/8f) : l.width();
+        // Fitting a long name may probe many prefixes. Only upload the chosen one.
+        var key = new Key(text,px);
+        var ready = cache.get(key);
+        if (ready!=null && ready.texture()!=null) return ready.width();
+        if (!fallback && ready==null) {
+            try {
+                if (type==null) type = new StashType();
+                int measured = advances.computeIfAbsent(key,k -> type.measure(text,px));
+                if (advances.size()>768) advances.pollFirstEntry();
+                if (measured>=0) return measured;
+            } catch (LinkageError | java.awt.AWTError | RuntimeException unavailable) {
+                fallback = true;
+            }
+        }
+        return Math.round(font.width(text)*px/8f);
     }
 
     String fit(Font font,String value,int px,int limit) {
