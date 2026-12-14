@@ -17,6 +17,78 @@ import io.github.nanamimanatsu.mceft.storage.RaidStore;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StashTest {
+    @Test void splitDefaultsAndSliderStayWithinBounds() {
+        assertNull(StashAmount.split("split id",1,0,0,1080));
+        for (int n : new int[]{2,3,8,15,30,60}) {
+            var d=StashAmount.split("split id",n,1918,1075,1080);
+            assertEquals(n/2,d.value());
+            assertTrue(d.x+StashAmount.WIDTH<=1920 && d.y+StashAmount.HEIGHT<=1080);
+            d.slide(0);
+            assertEquals(1,d.value());
+            d.slide(1920);
+            assertEquals(n-1,d.value());
+            assertEquals(StashAmount.TRACK,d.knob());
+        }
+    }
+
+    @Test void invalidInputCannotSubmitOrOverflow() {
+        var d=StashAmount.split("split id",8,0,0,1080);
+        d.type('x');
+        assertEquals("split id 4",d.command());
+        d.type('0');
+        assertNull(d.command());
+        d.type('8');
+        assertNull(d.command());
+        for (int j=0;j<50;j++) d.type('9');
+        assertNull(d.command());
+        d.selected=true;
+        d.erase();
+        assertNull(d.command());
+        d.type('3');
+        assertEquals("split id 3",d.command());
+        d.step(-30);
+        assertEquals(1,d.value());
+    }
+
+    @Test void splitIntoBagAndMergeBackWithSnapshotGuards() throws IOException {
+        var v=seed(a);
+        var stack=v.items().stream().filter(i -> i.quantity()>1).findFirst().orElseThrow();
+        var bag=item(v,"canvas_pack");
+        var surface=new GridDrag.Surface(bag,"main",new Size(4,3),0,0,1);
+        var drag=new GridDrag(stack,0,0,Placement.Rotation.NORMAL);
+        var prefix=drag.command(surface,drag.target(surface,0,0,v.items()),true);
+        var d=StashAmount.split(prefix,stack.quantity(),0,0,1080);
+        assertFalse(drag.canMerge(stack));
+        assertFalse(drag.canMerge(null));
+        assertEquals("rejected",send(v,prefix+" 8").status());
+        var parts=send(v,d.command()).view();
+        assertEquals("stale",send(v,d.command()).status());
+        var part=parts.items().stream().filter(i -> bag.equals(i.container())).findFirst().orElseThrow();
+        assertEquals(4,part.quantity());
+        var remaining=parts.items().stream().filter(i -> stack.id().equals(i.id())).findFirst().orElseThrow();
+        assertFalse(drag.canMerge(part));
+        assertTrue(new GridDrag(remaining,0,0,Placement.Rotation.NORMAL).canMerge(part));
+        var merged=send(parts,"merge "+part.id()+" "+remaining.id()).view();
+        assertEquals(v.items().size(),merged.items().size());
+        assertTrue(merged.items().contains(stack));
+    }
+
+    @Test void useDefaultsToRemainingAmountAndDisablesEmptyFlask() throws IOException {
+        var v=seed(a);
+        var flask=v.items().stream().filter(i -> i.template().capacity()>0).findFirst().orElseThrow();
+        var d=StashAmount.use(flask,10,10,1080);
+        assertEquals(60,d.value());
+        d.type('1');
+        d.type('5');
+        var partial=send(v,d.command()).view();
+        var updated=partial.items().stream().filter(i -> i.id().equals(flask.id())).findFirst().orElseThrow();
+        var rest=StashAmount.use(updated,10,10,1080);
+        assertEquals(45,rest.value());
+        var empty=send(partial,rest.command()).view().items().stream().filter(i -> i.id().equals(flask.id())).findFirst().orElseThrow();
+        assertNull(StashAmount.use(empty,10,10,1080));
+        assertFalse(StashMenu.at(empty,0,0,1080).enabled(StashMenu.Action.USE,Set.of()));
+    }
+
     @Test void doubleClickRequiresSameContainerWithinWindow() {
         var id = UUID.randomUUID();
         var first = new StashLayout.Click(id, 100);
