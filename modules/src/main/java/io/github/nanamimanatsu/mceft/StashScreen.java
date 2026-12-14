@@ -53,6 +53,7 @@ final class StashScreen extends Screen {
     StashScreen() { super(Component.literal("物资整备")); }
 
     @Override protected void init() {
+        firstClick=null;
         draft = null;
         menu = null;
         cancelDrag();
@@ -248,7 +249,7 @@ final class StashScreen extends Screen {
         try {
             if (Mceft.INBOX.waiting() || last!=Mceft.INBOX.view()) return true;
             if (!dragging) {
-                if (at(x,y)==held.item()) return inspect(held.item());
+                if (at(x,y)==held.item()) return selectOrOpen(held.item());
                 return true;
             }
             String command=dropCommand(x,y);
@@ -363,23 +364,19 @@ final class StashScreen extends Screen {
             dragY=pressY=y;
             return true;
         }
-        return inspect(hit);
+        return selectOrOpen(hit);
     }
 
-    private boolean inspect(Entry hit) {
+    private boolean selectOrOpen(Entry hit) {
         Click previous = firstClick;
         firstClick = null;
         if (hit == null) return false;
-        if (!hit.template().layout().grids().isEmpty()) {
-            var click = new Click(hit.id(), net.minecraft.Util.getMillis());
-            if (!click.follows(previous)) {
-                firstClick = click;
-                return true;
-            }
-            windows.open(hit,layout.height());
-            return true;
+        var click = new Click(hit.id(), net.minecraft.Util.getMillis());
+        switch (click.action(previous,!hit.template().layout().grids().isEmpty())) {
+            case SELECT -> firstClick = click;
+            case OPEN -> windows.open(hit,layout.height());
+            case INSPECT -> selected = hit.id();
         }
-        selected = hit.id();
         return true;
     }
 
