@@ -138,7 +138,19 @@ class StashTest {
         assertEquals("saved",send(nested,cmd).status());
     }
 
-    @Test void doubleClickRequiresSameContainerWithinWindow() {
+    @Test void singleClickSelectsAndDoubleClickRoutesByItemType() {
+        var first = new StashLayout.Click(UUID.randomUUID(),100);
+        var second = new StashLayout.Click(first.id(),400);
+        for (boolean container : new boolean[]{true,false}) {
+            assertEquals(StashLayout.Action.SELECT,first.action(null,container));
+            assertEquals(StashLayout.Action.SELECT,new StashLayout.Click(first.id(),401).action(first,container));
+            assertEquals(StashLayout.Action.SELECT,new StashLayout.Click(UUID.randomUUID(),150).action(first,container));
+        }
+        assertEquals(StashLayout.Action.INSPECT,second.action(first,false));
+        assertEquals(StashLayout.Action.OPEN,second.action(first,true));
+    }
+
+    @Test void doubleClickRequiresSameItemWithinWindow() {
         var id = UUID.randomUUID();
         var first = new StashLayout.Click(id, 100);
         assertFalse(first.follows(null));

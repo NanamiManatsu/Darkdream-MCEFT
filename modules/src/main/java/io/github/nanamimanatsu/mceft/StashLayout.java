@@ -14,7 +14,14 @@ record StashLayout(float scale, int left, int top, int height) {
         }
     }
 
+    enum Action { SELECT, INSPECT, OPEN }
+
     record Click(java.util.UUID id, long millis) {
+        Action action(Click first, boolean container) {
+            if (!follows(first)) return Action.SELECT;
+            return container ? Action.OPEN : Action.INSPECT;
+        }
+
         boolean follows(Click first) {
             return first != null && id.equals(first.id) && millis >= first.millis && millis - first.millis <= 300;
         }
