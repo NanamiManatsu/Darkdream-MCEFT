@@ -136,6 +136,110 @@ class StashTest {
         assertEquals(blocked.items(), enter(a).items());
     }
 
+    @Test void containerHintRequiresRoomAndSkipsSource() throws IOException {
+        var v = seed(a);
+        var bag = v.items().stream().filter(i -> i.id().equals(item(v,"canvas_pack"))).findFirst().orElseThrow();
+        var flask = v.items().stream().filter(i -> i.id().equals(item(v,"flask"))).findFirst().orElseThrow();
+        var rig = v.items().stream().filter(i -> i.id().equals(item(v,"field_rig"))).findFirst().orElseThrow();
+        var packDrag = new GridDrag(bag,0,1,Placement.Rotation.NORMAL);
+        assertNull(packDrag.insertInto(bag,v.items()));
+        assertNull(packDrag.insertInto(rig,v.items()));
+        var drag = new GridDrag(flask,0,1,Placement.Rotation.NORMAL);
+        var stored = send(v,drag.insertInto(bag,v.items())).view();
+        var inside = stored.items().stream().filter(i -> i.id().equals(flask.id())).findFirst().orElseThrow();
+        assertEquals(bag.id(),inside.container());
+        assertEquals(new Placement.Grid("main",0,0,Placement.Rotation.NORMAL),inside.grid());
+        assertNull(new GridDrag(inside,0,0,Placement.Rotation.NORMAL).insertInto(bag,stored.items()));
+        var next = send(stored,packDrag.command(new GridDrag.Surface(null,"main",new Size(10,12),0,0,1),
+                new Placement.Grid("main",0,5,Placement.Rotation.NORMAL))).view();
+        assertTrue(next.items().contains(inside));
+    }
+
+    @Test void menuFitsEdgesAndSeparatesInspectFromOpen() throws IOException {
+        for (var i : seed(a).items()) {
+            var menu = StashMenu.at(i,1919,1079,1080);
+            assertEquals(StashMenu.Action.INSPECT,menu.hit(menu.x(),menu.y()));
+            assertNull(menu.hit(menu.x()+StashMenu.WIDTH,menu.y()));
+            assertNull(menu.hit(menu.x(),menu.y()-1));
+            assertTrue(menu.x()+StashMenu.WIDTH <= 1920);
+            assertTrue(menu.y()+StashMenu.ROW*menu.rows().size() <= 1080);
+            assertEquals(!i.template().layout().grids().isEmpty(),menu.rows().contains(StashMenu.Action.OPEN));
+        }
+    }
+
+    @Test void menuDisablesOccupiedOrNestedEquipment() throws IOException {
+        var i = seed(a).items().stream().filter(e -> e.template().key().equals("mceft:canvas_pack")).findFirst().orElseThrow();
+        var menu = StashMenu.at(i,100,100,1080);
+        assertTrue(menu.enabled(StashMenu.Action.EQUIP,Set.of()));
+        assertFalse(menu.enabled(StashMenu.Action.EQUIP,Set.of("bag")));
+        var nested = new StashService.Entry(i.id(),i.template(),1,i.charge(),UUID.randomUUID(),i.grid(),null,i.remaining(),i.durability());
+        assertFalse(StashMenu.canToggle(nested,Set.of()));
+        var worn = new StashService.Entry(i.id(),i.template(),1,i.charge(),null,null,"bag",i.remaining(),i.durability());
+        var active = StashMenu.at(worn,0,0,1080);
+        assertTrue(active.enabled(StashMenu.Action.UNEQUIP,Set.of("bag")));
+        assertFalse(active.enabled(StashMenu.Action.EQUIP,Set.of("bag")));
+    }
+
+    @Test void equipmentHintsRequireVacantMatchingRootSlot() throws IOException {
+        var view = seed(a);
+        for (var i : view.items()) {
+            var drag = new GridDrag(i,0,0,Placement.Rotation.NORMAL);
+            for (String slot : List.of("bag","rig","secure")) {
+                assertEquals(i.template().key().equals(switch(slot) {
+                    case "bag" -> "mceft:canvas_pack";
+                    case "rig" -> "mceft:field_rig";
+                    default -> "mceft:safe_case";
+                }),drag.canEquip(slot,Set.of()));
+                assertFalse(drag.canEquip(slot,Set.of(slot)));
+            }
+        }
+    }
+
+    @Test void dragRespectsScaledEdgesOccupiedCellsAndRotationAnchor() throws IOException {
+        var v = seed(a);
+        var flask = v.items().stream().filter(i -> i.id().equals(item(v,"flask"))).findFirst().orElseThrow();
+        var root = new GridDrag.Surface(null,"main",new Size(10,12),100,40,31.5f);
+        var drag = new GridDrag(flask,0,1,Placement.Rotation.NORMAL);
+        assertNull(drag.target(root,99,100,v.items()));
+        assertNull(drag.target(root,415,100,v.items()));
+        assertNull(drag.target(root,235,40,v.items()));
+        assertNull(drag.target(root,105,85,v.items()));
+        assertEquals(flask.grid(),drag.target(root,235,85,v.items()));
+        assertNull(drag.command(root,flask.grid()));
+        var rotated = drag.rotate();
+        assertEquals(drag,rotated.rotate());
+        assertEquals(0,rotated.dx());
+        assertNull(rotated.target(root,410,300,v.items()));
+        assertNotNull(rotated.target(root,370,300,v.items()));
+        var cell = v.items().stream().filter(i -> i.id().equals(item(v,"cell"))).findFirst().orElseThrow();
+        var fixed = new GridDrag(cell,0,0,Placement.Rotation.NORMAL);
+        assertSame(fixed,fixed.rotate());
+    }
+
+    @Test void dragBetweenPartitionsAndRejectLateDrop() throws IOException {
+        var original = seed(a);
+        var bag = item(original,"canvas_pack");
+        var v = send(original,"equip " + bag).view();
+        var flask = v.items().stream().filter(i -> i.id().equals(item(v,"flask"))).findFirst().orElseThrow();
+        var side = new GridDrag.Surface(bag,"side",new Size(1,2),0,0,63);
+        var main = new GridDrag.Surface(bag,"main",new Size(4,3),0,0,63);
+        var drag = new GridDrag(flask,0,0,Placement.Rotation.NORMAL);
+        assertNull(drag.rotate().target(side,1,1,v.items()));
+        var cmd = drag.command(side,drag.target(side,1,1,v.items()));
+        var saved = send(v,cmd).view();
+        var stale = send(v,cmd);
+        assertEquals("stale",stale.status());
+        assertEquals(saved,stale.view());
+        var moved = saved.items().stream().filter(i -> i.id().equals(flask.id())).findFirst().orElseThrow();
+        assertEquals(bag,moved.container());
+        var next = new GridDrag(moved,0,0,moved.grid().rotation()).rotate();
+        var target = next.target(main,80,1,saved.items());
+        var result = send(saved,next.command(main,target)).view();
+        service.disconnect(a);
+        assertEquals(result.items(),enter(a).items());
+        assertTrue(result.items().stream().anyMatch(i -> i.id().equals(flask.id()) && target.equals(i.grid())));
+    }
+
     @Test void explicitEntryOnly() throws IOException {
         assertFalse(Files.exists(dir));
         assertNull(service.handle(b, false, null, 0, "list").view());
