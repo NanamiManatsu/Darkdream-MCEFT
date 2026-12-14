@@ -28,6 +28,8 @@
 
 ## 信誉与补给
 
+本节的生还奖励只是一项增量，车辆、合作撤离、协助和委托的证据见[预研 08](08-fence-standing.md)。
+
 | 证据位置 | 观察与边界 |
 | --- | --- |
 | P7 · `Extensions/EndRaidResultExtensions.cs` 21–24，`Services.InRaid/LocationLifecycleService.cs` 512–524，`configs/inraid.json` 33，`configs/trader.json` 483–484 | 在参考样本中，普通生还且信誉未满时有额外 +0.01 的奖励。匆匆逃离未触发这一笔，其他信誉变化单独处理。信誉上限和物资档位上限是两个参数 |
