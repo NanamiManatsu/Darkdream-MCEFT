@@ -15,8 +15,8 @@
 ## 两个交付边界
 
 1. **Nightmare-MCEFT** 统一开发、构建、测试和发布。内部按职责分包，先保持一个主模组。Motion、Camera、Animation、Audio、Health 等名称表示代码职责，无需各建仓库、Gradle 工程、网络通道或存档。
-2. **Nightmare-Armory（暂名）** 计划单独建仓。程序和原创美术源文件同仓，运行时支持独立内容包。独立模式保留原版移动，提供基础道具表现、手臂回退和公共接口。MCEFT 侧维护适配层，Armory 核心不依赖 MCEFT。具体资源方案见[方案讨论](https://github.com/NanamiManatsu/Nightmare-MCEFT/pull/56)。
-3. 两个主要模组是目标交付方式。当前仅记录边界，未创建第二仓库，也未确定正式 Mod ID、最终依赖、双端安装组合或整合包兼容性。
+2. **Nightmare-Armory** 已由维护者独立建仓。程序和原创美术源文件同仓，运行时支持独立内容包。独立模式保留原版移动，提供基础道具表现、手臂回退和公共接口。MCEFT 侧维护适配层，Armory 核心不依赖 MCEFT。具体资源方案见[方案讨论](https://github.com/NanamiManatsu/Nightmare-MCEFT/pull/56)。
+3. 两个主要模组是目标交付方式。当前已确定仓库分工，仍需验证集成方案并明确正式 Mod ID、最终依赖、双端安装组合或整合包兼容性。
 
 ## 控制权
 

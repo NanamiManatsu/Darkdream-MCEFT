@@ -1,0 +1,33 @@
+# 预研 05 · 重连、撤离转移与失败结算
+
+2026-12-14 · [玩法规则与验收](../design/raid-outcomes.md) · [系统依赖](04-system-survey.md) · [研究单 #57](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/57)
+
+**证据范围**　沿用预研 04 的本地 SPT5 样本。服务端文件相对前缀为 `server-src/SPTarkov.Server.Core.`，数据文件相对前缀为 `SPT_Runtime/SPT_Data/`，中文表为 `database/locales/global/ch.json`。客户端声明来自 `dump.cs`，文本键来自 `stringliteral.json`。行号只对应本地快照。未运行参考游戏或模拟其联网服务。
+
+## 连接与随身库存
+
+| 位置 | 可以确认 | 不能据此断定 |
+| --- | --- | --- |
+| R1 · 客户端 555064–555117、329078–329094、248770–248789、248850–248856，文本键 86087–86103 | 有重连、主动离开、场次计时和战局已结束提示 | 无法证明断线角色留场多久，或倒计时边界如何裁决。MCEFT 由维护者指定留场至角色结算或关局 |
+| R2 · `Models.Eft.Common.Tables/BotBaseInventory.cs` 29、45、76，`Services.InRaid/LocationLifecycleService.cs` 352–357、608–621，`Helpers.InRaid/InRaidHelper.cs` 59–70 | 装备、仓库、任务物品分开保存。启用物品保存时，PMC 从局后档案更新随身装备和局内任务物品两棵子树与快捷栏 | 普通装备更新没有在主仓逐件找格。不能由此推断所有特别奖励或额外结算都不需空间 |
+| R3 · `Services.InRaid/LocationLifecycleService.cs` 487–502、530–535，`Generators.Bot/PlayerScavGenerator.cs` 95–112，`Helpers.Profile/InventoryHelper.cs` 724–758、861–881 | SCAV 有独立档案，新角色移除 PMC 专用容器。物品可按来源和去向跨库存移动并携带子物品 | 不能由独立档案推断断线后是否允许续办，或何时销毁未移交物品 |
+
+## 转移、出售与整理栏
+
+| 位置 | 可以确认 | 设计影响 |
+| --- | --- | --- |
+| R4 · 客户端 555398–555450、555517–555566，文本键 17791、17803，中文表 24268–24269、25796 | SCAV 转移页有关闭拦截和全部出售入口。确认出售针对未转移部分，结束转移另有无法返回提示 | 分开处理出售与确认放弃。声明不能证明拒绝出售会立即销毁，也不能单凭本地化文本重建弹窗顺序 |
+| R5 · `Controllers/TradeController.cs` 185–208、217–246、387–403 | 从 SCAV 库存选出可售物品，按子树计价并移除。正额款项以商人邮件附件发给玩家，调用传入有效期 72 小时 | 已转给 PMC 的物品不再属于出售来源。MCEFT 的收款方式和期限仍待选定 |
+| R6 · `Helpers.Profile/InventoryHelper.cs` 91–92、297–353、790–793，`Controllers/InventoryController.cs` 395，`Services.Commerce/PaymentService.cs` 200，`Helpers.Commerce/TradeHelper.cs` 159 | 主仓放不下时，允许使用整理栏的调用可继续找位置。不同入口传入不同选项 | 没有证据表明所有物品移动都自动溢出。要区分玩家没有选择转移的物品和已转移但放不下的物品 |
+| R7 · 客户端 452770–452799、544445–544498、558733–558818，中文表 24554–24556、25328 | 整理栏有显示、尝试移出全部、出售、关闭和转移失败后手动处理的提示 | 不能由方法名证明所有页面都被锁定。强制弹出、非空时禁止切页、整理或销毁后解除，是本项目规则。未给临时仓设定固定尺寸 |
+
+## 死亡、迷失、安全箱与回保
+
+| 位置 | 观察及限制 |
+| --- | --- |
+| R8 · `Extensions/EndRaidResultExtensions.cs` 9–14、21–34，`Services.InRaid/LocationLifecycleService.cs` 615–621、664–680 | 参考服务端将死亡、迷失和主动离开归入同一失败判断。物品保存开启时，失败处理会移除应丢失的物品并单独清除安全箱内部标记。普通网络断开不能据此视作主动离开 |
+| R9 · `Helpers.InRaid/InRaidHelper.cs` 63–100、129–190，`Extensions/ItemExtensions.cs` 534–557，`configs/lostondeath.json` 17–21、`configs/inraid.json` 34–35 | 本地配置不丢安全箱，未启用全局保勾或箱内保勾。安全箱专门的清理步骤会沿父子关系遍历各层后代，清除已有的局内找到标记。不能只看前面的通用去勾配置 |
+| R10 · `Models.Eft.Common/LocationBase.cs` 771，`database/locations/bigmap/base.json` 11354、`database/locations/laboratory/base.json` 6528，`Controllers/InsuranceController.cs` 430–449、458–480、488–510 | 两个地图样本的保险字段分别为开、关。发信前对特定禁回保地图有清空返还物品的分支。可确认地图会影响返还，无法证明对每张地图都在死亡当刻拦截 |
+| R11 · 客户端 315101、324780，`Services.InRaid/LocationLifecycleService.cs` 664–665、935–945，`Models.Eft.Match/EndLocalRaidRequestData.cs` 50–61 | 服务端接收已投保遗失物清单，保险入口在通用失败判断之前。客户端声明没有展示如何按结局筛选清单。未能独立证明迷失必定不回保。MCEFT 按维护者要求明确排除迷失 |
+
+**落地时优先验证**　把死亡与迷失、可回保与禁回保交叉成四组，分别核对已投保普通物品、箱内带勾物品和已被其他人带走的物品。即使参考实现把失败归为一组，MCEFT 也必须记录具体原因，避免仅凭“失败”决定回保。

@@ -2,6 +2,8 @@
 
 记录可复核的观察、来源位置和待验证问题。区分参考工程的行为与本项目的设计建议。
 
+[05 · 重连、撤离转移与失败结算](05-raid-outcomes.md) · [玩法规则](../design/raid-outcomes.md)
+
 **全局入口**　[04 · 从玩家输入到第二局的系统依赖](04-system-survey.md) · [系统总表与开发顺序](../architecture/systems.md)
 
 - [01 · 物品、战局与档案](01-inventory-raid.md)
