@@ -71,7 +71,16 @@ Set-Location modules
 
 ## 本地音效和私用构建
 
-在仓库根目录的 `dev-assets/audio/active/` 放入已准备好的采样。该目录存在时，正常执行 `gradlew build` 会额外生成 `build/private/mceft-0.1.0-SNAPSHOT-private.jar`。常规包 `build/libs/` 始终不含音效。两个文件的模组 ID 相同，客户端只装一个。开发服可以使用同版常规包，服务器只同步事件。不要上传本地素材、映射或私用包。
+**下载测试包**　[含音效的完整 JAR](../artifacts/mceft-0.1.0-SNAPSHOT-private.jar) 沿用构建时的 `private` 文件名，包含启用和备用录音。仓库用 Git LFS 跟踪这份获授权的成品。使用 Git 克隆后，若文件只有几行文本，请安装 Git LFS，在仓库根目录运行以下命令。
+
+```powershell
+git lfs pull --include="artifacts/mceft-0.1.0-SNAPSHOT-private.jar"
+Get-FileHash -Algorithm SHA256 -LiteralPath .\artifacts\mceft-0.1.0-SNAPSHOT-private.jar
+```
+
+本次测试包来自[源码提交 566ce8f](https://github.com/NanamiManatsu/Nightmare-MCEFT/commit/566ce8f6b49f40c766e01f030b36ca2adab12fd4)，大小为 413,406,483 字节，SHA-256 为 `1a45a4c085ff903be928252fda422ed943e51f171b86eb92f36b0c1bd20397a2`。
+
+**本地构建**　在仓库根目录的 `dev-assets/audio/active/` 放入已准备好的采样。该目录存在时，正常执行 `gradlew build` 会额外生成 `build/private/mceft-0.1.0-SNAPSHOT-private.jar`。常规包 `build/libs/` 始终不含音效。两个文件的模组 ID 相同，客户端只装一个。开发服可以使用同版常规包，服务器只同步事件。构建不会覆盖 `artifacts/` 中的测试包。素材源目录和独立映射表继续留在本机。
 
 - `active/` 下的 WAV、OGG 和 `sounds.tsv` 进入私用包。可选的 `reserve/` 放未接入的录音，`index.tsv` 可记录去重前后路径，二者随私用包保存，运行时不解码。不要把完整音效库放入 active。
 - `runClient` 优先加载开发目录。安装后的客户端可用实例内的 `config/mceft/audio/` 整套替换内置采样。删除该覆盖目录后恢复内置库。按 F3+T 重新加载后，用 `/mceft map listen` 恢复地图输出。换包需重启。
