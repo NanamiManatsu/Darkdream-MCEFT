@@ -7,13 +7,19 @@ import java.util.Random;
 
 /** Repeatable, synthetic, mono comparison. No game state, external samples or device access. */
 public final class ListeningRoute {
-    public enum Mode { NORMAL, CLEAR, WARM, SWITCH }
+    public enum Mode {
+        NORMAL, CLEAR, WARM, SWITCH, WEATHER, OUTDOOR;
+
+        public boolean ambient() { return this == WEATHER || this == OUTDOOR; }
+        public int seconds() { return ambient() ? WeatherRoute.SECONDS : SECONDS; }
+    }
     public static final int RATE = HeadphoneMixer.SAMPLE_RATE;
     public static final int SECONDS = 8;
     private static final int BLOCK = RATE / 100;
 
     // These inputs are test fixtures, not a live character's movement or resource costs.
     public static short[] render(Mode mode) {
+        if (mode.ambient()) return WeatherRoute.render(mode == Mode.OUTDOOR);
         var room = RoomScene.demo().open();
         var mixer = new HeadphoneMixer();
         var sounds = new Effects();
@@ -27,12 +33,16 @@ public final class ListeningRoute {
                 float rain = sounds.rain(state.indoorMix());
                 float self = sounds.step(i, state.roomId().equals("cabin")) + sounds.breath(i, breath);
                 float value = mixer.process(0, rain, self, 0, 0);
-                if (!Float.isFinite(value)) throw new IllegalStateException("Non-finite mix");
-                float fade = Math.min(1f, Math.min(i, pcm.length - 1 - i) / (0.08f * RATE));
-                pcm[i] = (short) Math.round(Short.MAX_VALUE * fade * Math.clamp(value, -0.9f, 0.9f));
+                pcm[i] = encode(value, i, pcm.length);
             }
         }
         return pcm;
+    }
+
+    static short encode(float value, int frame, int length) {
+        if (!Float.isFinite(value)) throw new IllegalStateException("Non-finite mix");
+        float fade = Math.min(1f, Math.min(frame, length - 1 - frame) / (0.08f * RATE));
+        return (short) Math.round(Short.MAX_VALUE * fade * Math.clamp(value, -0.9f, 0.9f));
     }
 
     // At t=2 both slots are present, t=4 removes the standalone set, t=6 removes both.

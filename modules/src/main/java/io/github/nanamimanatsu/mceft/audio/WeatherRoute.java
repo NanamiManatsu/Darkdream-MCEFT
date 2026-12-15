@@ -1,0 +1,98 @@
+package io.github.nanamimanatsu.mceft.audio;
+
+import io.github.nanamimanatsu.mceft.audio.ambient.AmbientListener;
+import io.github.nanamimanatsu.mceft.audio.ambient.DaylightMix;
+import io.github.nanamimanatsu.mceft.audio.ambient.PrecipitationLayer.Profile;
+import io.github.nanamimanatsu.mceft.audio.ambient.WindLayer.Season;
+import io.github.nanamimanatsu.mceft.audio.mix.HeadphoneMixer;
+import io.github.nanamimanatsu.mceft.audio.room.RoomScene;
+import io.github.nanamimanatsu.mceft.environment.RaidEnvironment;
+import io.github.nanamimanatsu.mceft.environment.RaidEnvironment.Keyframe;
+
+import java.util.List;
+import java.util.SplittableRandom;
+import java.util.UUID;
+
+/** Two listeners, one forecast. Only the walker's position differs between renders. */
+final class WeatherRoute {
+    static final int SECONDS = 16;
+    private static final int RATE = ListeningRoute.RATE;
+    private static final int BLOCK = RATE / 100;
+    private static final UUID RAID = new UUID(0, 72);
+    private static final RoomScene ROOMS = RoomScene.demo();
+    private static final Profile OUTSIDE = new Profile(0, 0, 1, 1);
+    private static final Profile CABIN = new Profile(0, 4, .20, .80);
+
+    // Accelerated only for this demonstration: 20:45 to 22:45 in sixteen seconds.
+    private static final RaidEnvironment FORECAST = new RaidEnvironment(RAID, 20 * 3600 + 45 * 60, 450,
+            List.of(new Keyframe(0, 0, 0, .13), new Keyframe(1, 0, 0, .16),
+                    new Keyframe(3, .13, 0, .32), new Keyframe(5, .45, 0, .42),
+                    new Keyframe(7, .94, 0, .85), new Keyframe(9, .94, 0, .85),
+                    new Keyframe(12, .45, 0, .38), new Keyframe(14, 0, 0, .17)));
+
+    static short[] render(boolean stayOutside) {
+        var rooms = ROOMS.open();
+        var listener = new AmbientListener(RAID, DaylightMix.DEFAULT);
+        var mixer = new HeadphoneMixer();
+        var sound = new Ambience();
+        short[] samples = new short[SECONDS * RATE];
+        for (int start = 0; start < samples.length; start += BLOCK) {
+            double t = (double) start / RATE;
+            double x = stayOutside ? -1 : t - 4;
+            var room = rooms.update(x, 1.6, 0, start == 0 ? 0 : (double) BLOCK / RATE);
+            var profile = room.roomId().equals("cabin") ? CABIN : OUTSIDE;
+            var levels = listener.update(FORECAST.at(t), Season.TEMPERATE, room, profile, 1.6);
+            for (int i = start; i < start + BLOCK; i++) {
+                float world = sound.environment(levels, i);
+                float rain = sound.precipitation(levels);
+                samples[i] = ListeningRoute.encode(mixer.process(world, rain, 0, 0, 0), i, samples.length);
+            }
+        }
+        return samples;
+    }
+
+    // Non-musical test textures. Keep every noise stream running even while inaudible
+    // so that a room transition never restarts a layer or changes the outdoor take.
+    private static final class Ambience {
+        private final SplittableRandom air = new SplittableRandom(631), water = new SplittableRandom(632);
+        private float leaves, insects, insectTail, low, mid, high, gust, rustle;
+        private float patter, roof, trickle, drops;
+
+        float environment(AmbientListener.Levels mix, int frame) {
+            float noise = air.nextFloat(-1, 1);
+            low += .007f * (noise - low);
+            mid += .033f * (noise - mid);
+            high += .135f * (noise - high);
+            if (frame % (RATE / 4) == 0) gust = air.nextFloat(.55f, 1.25f);
+            rustle += .00045f * (gust - rustle);
+            float wind = (low * 2.0f * mix.breeze() + mid * 1.25f * mix.wind()
+                    + (.72f * high + low) * mix.gust()) * rustle;
+
+            float grain = air.nextFloat(-1, 1);
+            leaves += .25f * (grain - leaves);
+            insects += .63f * (grain - insects);
+            insectTail += .30f * (insects - insectTail);
+            float daylight = .062f * leaves * rustle;
+            float night = (.028f + .015f * (float) Math.sin(frame * 0.0041)) * (insects - insectTail);
+            return (daylight * mix.day() + night * mix.night() + wind) * (1 - .83f * mix.indoors());
+        }
+
+        float precipitation(AmbientListener.Levels mix) {
+            float noise = water.nextFloat(-1, 1);
+            float strike = water.nextFloat();
+            if (strike < .00065f) drops = water.nextFloat(.12f, .32f);
+            if (strike < .005f) trickle = water.nextFloat(.055f, .17f);
+            drops *= .991f;
+            trickle *= .979f;
+            patter += .48f * (noise - patter);
+            roof += .075f * (noise - roof);
+            float hiss = (.014f + drops) * mix.lightRain() + (.042f + trickle) * mix.rain()
+                    + (.078f + trickle + .4f * drops) * mix.downpour();
+            float outdoor = .68f * noise + .55f * patter;
+            float indoor = 2.1f * roof + .28f * patter;
+            return hiss * (outdoor + (indoor - outdoor) * mix.indoors());
+        }
+    }
+
+    private WeatherRoute() {}
+}

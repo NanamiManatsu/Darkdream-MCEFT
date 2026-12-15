@@ -105,7 +105,7 @@ Set-Location modules
 
 ## 战局声音原型
 
-使用 JDK 21。先在仓库根目录构建类文件，再执行[离线导出](audio/ExportListeningRoute.java)。输出为 `modules/build/reports/audio-preview/` 下四份 8 秒、48 kHz、16 位、单声道 WAV。使用相同的合成输入，便于在同一时刻比较。重复导出覆盖该目录下同名文件。
+使用 JDK 21。先在仓库根目录构建类文件，再执行[离线导出](audio/ExportListeningRoute.java)。输出到 `modules/build/reports/audio-preview/`。装备组 normal、clear、warm、switch 各 8 秒，环境组 weather、outdoor 各 16 秒。均为 48 kHz、16 位、单声道 WAV。每组使用相同的合成输入，便于在同一时刻比较。重复导出覆盖该目录下同名文件。
 
 ```powershell
 & .\modules\gradlew.bat -p modules classes
@@ -116,7 +116,7 @@ Set-Location modules
 
 ```powershell
 $env:MCEFT_TEST_OPENAL = 'true'
-& .\modules\gradlew.bat -p modules test --tests '*audio.*' --rerun
+& .\modules\gradlew.bat -p modules test --tests '*audio.*' --tests '*environment.*' --rerun
 ```
 
 | 场景 | 应核对的结果 |
@@ -127,5 +127,9 @@ $env:MCEFT_TEST_OPENAL = 'true'
 | 角色体力或氧气分别测试 14.99、15、15.01 点 | 未屏息时严格低于 15 点才触发相应条件。关闭体力触发不影响低氧分支 |
 | 从独立耳机切到附属耳机再摘下，含渐变中途改目标 | 当前值连续过渡。无耳机时保留头部、面部的闷音选择，退出清除混音历史 |
 | 室内外切换、同屋拼接、上下楼、快速折返和两房多门 | 按三维范围选择房间。同屋不重新触发过渡，门状态按场次隔离。此处仅检查直接连通性 |
+| 对齐 weather 与 outdoor | 前 4 秒、从第 13 秒开始逐采样相同。第 7 到 10 秒木屋内仍有雨声，均方根幅度小于室外 |
+| 同场晚加入、跨午夜、时刻冻结、过期和跨场次输入 | 从当前经过秒数取天气。加速时刻独立于天气进度。拒绝错场次和时间倒退，无串音 |
+| 降水、风和昼夜边界 | 核对[时间换算和分档](../docs/research/16-environment-audio.md)。比较两位听者的高度、室内外切换与渐变中途折返 |
+| 环境试听期间重载资源 | 旧试听停止，会话保留。重新发起试听能播放，退出后原版上下文仍可用 |
 
-本次开发环境实测了一个静音客户端和本机开发服的进入拦截、清晰与温暖预设切换、停止、切换版、离场及原版上下文保持。设备拔插、热重载、真实听感和远端听者尚未实机验收。音频测试素材为程序合成的雨声、接触声与气流声，无需外部录音。
+本次开发环境使用一个静音客户端连接本机开发服。已核对会话拦截、装备与环境试听、停止、离场及原版上下文保持。播放中重载资源包后旧试听停止，原会话仍可发起新试听。设备拔插、真实听感和远端听者尚未实机验收。音频测试素材为程序合成的环境声、接触声与气流声，无需外部录音。

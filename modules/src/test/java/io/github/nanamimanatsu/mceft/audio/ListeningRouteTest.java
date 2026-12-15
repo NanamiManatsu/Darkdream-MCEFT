@@ -9,6 +9,24 @@ import static io.github.nanamimanatsu.mceft.audio.ListeningRoute.RATE;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ListeningRouteTest {
+    @Test void weatherComparisonOnlyDiffersDuringRoomVisitAndFade() {
+        short[] walk = ListeningRoute.render(Mode.WEATHER);
+        short[] outdoors = ListeningRoute.render(Mode.OUTDOOR);
+        assertArrayEquals(walk, ListeningRoute.render(Mode.WEATHER));
+        assertEquals(16 * RATE, walk.length);
+        assertEquals(walk.length, outdoors.length);
+        assertEquals(0, walk[0]);
+        assertEquals(0, walk[walk.length - 1]);
+        assertTrue(Arrays.equals(walk, 0, 4 * RATE, outdoors, 0, 4 * RATE));
+        assertTrue(Arrays.equals(walk, 13 * RATE, walk.length, outdoors, 13 * RATE, outdoors.length));
+        long cabin = 0, yard = 0;
+        for (int i = 7 * RATE; i < 10 * RATE; i++) {
+            cabin += (long) walk[i] * walk[i];
+            yard += (long) outdoors[i] * outdoors[i];
+        }
+        assertTrue(cabin > 0 && cabin < yard);
+    }
+
     @Test void breathingCanStartBeforeZeroWithoutWaitingForFatigue() {
         assertFalse(Breathing.audible(15, 15, false, true));
         assertFalse(Breathing.audible(15.01f, 100, false, true));

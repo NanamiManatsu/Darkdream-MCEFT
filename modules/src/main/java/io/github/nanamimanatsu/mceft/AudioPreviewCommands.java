@@ -19,11 +19,12 @@ final class AudioPreviewCommands {
     private static final PreviewPlayer PLAYER = new PreviewPlayer(OpenAlOutput::new);
     private static UUID session;
     private static String device;
+    private static SoundSource category;
 
     static LiteralArgumentBuilder<CommandSourceStack> commands() {
         var audio = Commands.literal("audio").executes(ctx -> {
             ctx.getSource().sendSuccess(() -> Component.literal(
-                    "声音试听  /mceft audio normal | clear | warm | switch | stop"), false);
+                    "声音试听  /mceft audio normal | clear | warm | switch | weather | outdoor | stop"), false);
             return 1;
         });
         for (Mode mode : Mode.values()) {
@@ -37,9 +38,15 @@ final class AudioPreviewCommands {
                 }
                 session = view.session();
                 device = mc.options.soundDevice().get();
+                category = mode.ambient() ? SoundSource.WEATHER : SoundSource.PLAYERS;
                 PLAYER.start(mode, device, volume(mc), mc.isPaused());
-                mc.player.displayClientMessage(Component.literal("MCEFT · " + name
-                        + " · 石地 → 木屋 → 喘息 · 8 秒 · /mceft audio stop 可停止"), false);
+                String scene = switch (mode) {
+                    case WEATHER -> "风雨入夜 · 第 4 秒进屋，第 12 秒出屋";
+                    case OUTDOOR -> "风雨入夜 · 全程室外对照";
+                    default -> "石地 → 木屋 → 喘息";
+                };
+                mc.player.displayClientMessage(Component.literal("MCEFT · " + name + " · " + scene
+                        + " · " + mode.seconds() + " 秒 · /mceft audio stop 可停止"), false);
                 return 1;
             }));
         }
@@ -76,7 +83,7 @@ final class AudioPreviewCommands {
 
     private static float volume(Minecraft mc) {
         return mc.options.getSoundSourceVolume(SoundSource.MASTER)
-                * mc.options.getSoundSourceVolume(SoundSource.PLAYERS);
+                * mc.options.getSoundSourceVolume(category);
     }
 
     private AudioPreviewCommands() {}
