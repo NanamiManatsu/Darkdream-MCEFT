@@ -41,7 +41,7 @@ public final class RouteLayout {
             switch (zone.kind()) {
                 case INDOOR, OUTDOOR -> groups.computeIfAbsent(zone.id(), id -> new ArrayList<>()).add(zone);
                 case DOOR, WINDOW, OPENING -> doors.add(new RoomScene.Door(zone.id(), zone.from(), zone.to(), zone.open()));
-                case SPAWN, EXIT -> { }
+                case SPAWN, EXIT, MARKER -> { }
             }
         }
         var rooms = new ArrayList<RoomScene.Room>();

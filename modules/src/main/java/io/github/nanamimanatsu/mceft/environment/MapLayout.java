@@ -25,9 +25,16 @@ public record MapLayout(int version, String dimension, List<Zone> zones) {
     private static final Pattern DIMENSION = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_.-]+(/[a-z0-9_.-]+)*");
     private static final Set<String> COORDINATES = Set.of("x0", "x1", "y0", "y1", "z0", "z1");
 
-    public enum Kind { SPAWN, EXIT, INDOOR, OUTDOOR, DOOR, WINDOW, OPENING }
+    public enum Kind { SPAWN, EXIT, INDOOR, OUTDOOR, DOOR, WINDOW, OPENING, MARKER }
 
-    public record Zone(Kind kind, String id, Box box, String from, String to, boolean open, long holdMs) {
+    public record Marker(String id, Box box, String profile) {}
+
+    public record Zone(Kind kind, String id, Box box, String from, String to, boolean open, long holdMs,
+                       String markerType, String profile) {
+        public Zone(Kind kind, String id, Box box, String from, String to, boolean open, long holdMs) {
+            this(kind, id, box, from, to, open, holdMs, null, null);
+        }
+
         public Zone {
             if (kind == null || box == null) throw new IllegalArgumentException("缺少选区类型或范围");
             checkId(id);
@@ -52,6 +59,12 @@ public record MapLayout(int version, String dimension, List<Zone> zones) {
                 if (kind == Kind.OPENING && !open) throw new IllegalArgumentException("开放通道必须常开");
             } else if (from != null || to != null || open) {
                 throw new IllegalArgumentException("非连接选区不能设置端点或开启状态");
+            }
+            if (kind == Kind.MARKER) {
+                checkId(markerType);
+                checkId(profile);
+            } else if (markerType != null || profile != null) {
+                throw new IllegalArgumentException("仅刷新点可设置刷新类型和配置标识");
             }
         }
     }
@@ -78,7 +91,22 @@ public record MapLayout(int version, String dimension, List<Zone> zones) {
         return name;
     }
 
+    /** Server consumers choose their own types and resolve profiles independently. */
+    public List<Marker> markers(String type) {
+        checkId(type);
+        return zones.stream().filter(z -> type.equals(z.markerType))
+                .map(z -> new Marker(z.id, z.box, z.profile)).toList();
+    }
+
+    /** Ordinary players receive geometry without server-side spawn annotations. */
+    public MapLayout forPlayers() {
+        if (zones.stream().noneMatch(z -> z.kind == Kind.MARKER)) return this;
+        return new MapLayout(version, dimension, zones.stream().filter(z -> z.kind != Kind.MARKER).toList());
+    }
+
     public void validate() {
+        record MarkerKey(String type, String id) {}
+        var markers = new HashSet<MarkerKey>();
         var spawns = new HashMap<String, Box>();
         var exits = new HashMap<String, Box>();
         var rooms = new ArrayList<Zone>();
@@ -98,6 +126,11 @@ public record MapLayout(int version, String dimension, List<Zone> zones) {
                 }
                 case DOOR, WINDOW, OPENING -> {
                     if (!links.add(z.id)) throw new IllegalArgumentException("连接标识重复 " + z.id);
+                }
+                case MARKER -> {
+                    if (!markers.add(new MarkerKey(z.markerType, z.id))) {
+                        throw new IllegalArgumentException("同类型刷新点标识重复 " + z.markerType + " / " + z.id);
+                    }
                 }
             }
         }
@@ -189,7 +222,7 @@ public record MapLayout(int version, String dimension, List<Zone> zones) {
 
     private static Zone zone(JsonReader in) throws IOException {
         Kind kind = null;
-        String id = null, from = null, to = null;
+        String id = null, from = null, to = null, markerType = null, profile = null;
         Box box = null;
         boolean open = false;
         int holdMs = 0;
@@ -210,12 +243,14 @@ public record MapLayout(int version, String dimension, List<Zone> zones) {
                 case "to" -> to = string(in);
                 case "open" -> open = in.nextBoolean();
                 case "holdMs" -> holdMs = integer(in);
+                case "markerType" -> markerType = string(in);
+                case "profile" -> profile = string(in);
                 default -> throw new IllegalArgumentException("未知选区字段");
             }
         }
         in.endObject();
         if (!fields.contains("open") || !fields.contains("holdMs")) throw new IllegalArgumentException("缺少选区参数");
-        return new Zone(kind, id, box, from, to, open, holdMs);
+        return new Zone(kind, id, box, from, to, open, holdMs, markerType, profile);
     }
 
     private static Box box(JsonReader in) throws IOException {

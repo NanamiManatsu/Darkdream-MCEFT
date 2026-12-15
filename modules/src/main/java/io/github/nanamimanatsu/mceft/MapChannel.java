@@ -55,6 +55,8 @@ final class MapChannel {
         Layout {
             MapLayout.checkedName(name);
             layout.validate();
+            // Marker positions and profile IDs are private to the server and the map editor.
+            layout = layout.forPlayers();
         }
 
         @Override public Type<Layout> type() { return TYPE; }

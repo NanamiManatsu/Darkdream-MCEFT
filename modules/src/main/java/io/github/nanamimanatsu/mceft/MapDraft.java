@@ -63,6 +63,10 @@ final class MapDraft {
         return put(new Zone(kind, id, selection(), from, to, open, 0));
     }
 
+    int marker(String type, String id, String profile) {
+        return put(new Zone(Kind.MARKER, id, selection(), null, null, false, 0, type, profile));
+    }
+
     private int put(Zone next) {
         var zones = new ArrayList<>(map.zones());
         for (int i = 0; i < zones.size(); i++) {
@@ -74,6 +78,7 @@ final class MapDraft {
                 case INDOOR, OUTDOOR -> false;
                 case SPAWN, EXIT -> old.kind() == next.kind();
                 case DOOR, WINDOW, OPENING -> old.from() != null;
+                case MARKER -> old.kind() == Kind.MARKER && old.markerType().equals(next.markerType());
             };
             if (replace) {
                 zones.set(i, next);

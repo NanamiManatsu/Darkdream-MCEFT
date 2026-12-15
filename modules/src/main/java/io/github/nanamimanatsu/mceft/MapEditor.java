@@ -53,6 +53,7 @@ final class MapEditor {
                         spawn <组> | exit <组> <秒> · 组为 west 或 east
                         room <标识> indoor|outdoor
                         link <标识> door|window|opening <区域1> <区域2> open|closed
+                        mark <类型> <标识> <预设> · 如 mark loot shelf supplies
                         show [页码] | remove <编号> | undo | check | save | saveas <新名> | close"""))
                 .then(literal("new").then(word("name").executes(ctx -> begin(ctx, true))))
                 .then(literal("open").then(word("name").suggests((ctx, builder) -> {
@@ -114,6 +115,11 @@ final class MapEditor {
             if (kind != OPENING) to.then(literal("closed").executes(ctx -> link(ctx, kind, false)));
             link.then(literal(label(kind)).then(endpoint("from").then(to)));
         }
+        var type = word("type").suggests((ctx, builder) ->
+                SharedSuggestionProvider.suggest(List.of("loot", "ai"), builder));
+        var profile = word("profile").executes(ctx -> edit(ctx, draft -> describe(draft,
+                draft.marker(getString(ctx, "type"), getString(ctx, "id"), getString(ctx, "profile")))));
+        root.then(literal("mark").then(type.then(word("id").then(profile))));
         event.getDispatcher().register(root.then(spawn).then(exit)
                 .then(literal("room").then(room)).then(literal("link").then(link)));
     }
@@ -249,12 +255,14 @@ final class MapEditor {
     private static String describe(MapDraft draft, int number) {
         var zone = draft.map().zones().get(number - 1);
         var box = zone.box();
+        String type = zone.kind() == MARKER ? "mark " + zone.markerType() : label(zone.kind());
         String extra = switch (zone.kind()) {
             case EXIT -> " " + zone.holdMs() / 1000 + " 秒";
             case DOOR, WINDOW, OPENING -> " " + zone.from() + " ↔ " + zone.to() + (zone.open() ? " 开" : " 关");
+            case MARKER -> " · 预设 " + zone.profile();
             default -> "";
         };
-        return "#" + number + " " + label(zone.kind()) + " " + zone.id() + extra + " · "
+        return "#" + number + " " + type + " " + zone.id() + extra + " · "
                 + box.x0() + "," + box.y0() + "," + box.z0() + " → "
                 + (box.x1() - 1) + "," + (box.y1() - 1) + "," + (box.z1() - 1);
     }

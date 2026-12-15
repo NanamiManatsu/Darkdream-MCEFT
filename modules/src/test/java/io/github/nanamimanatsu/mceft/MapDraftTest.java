@@ -78,6 +78,55 @@ class MapDraftTest {
         assertEquals(original, draft.map());
     }
 
+    @Test void markerNumbersAreScopedByTypeAndPersistAcrossReopen(@TempDir Path path) throws IOException {
+        var maps = new MapLibrary(path);
+        gates();
+        box(-6, -1);
+        draft.mark(OUTDOOR, "west", 0);
+        box(1, 6);
+        draft.mark(INDOOR, "cabin", 0);
+        box(0, 0);
+        draft.link(DOOR, "west", "west", "cabin", false);
+        var base = draft.map();
+
+        draft.select(true, new BlockPos(-1, 65, 0));
+        draft.select(false, draft.a());
+        assertEquals(8, draft.marker("loot", "west", "supplies"));
+        assertEquals(new Box(-1, 65, 0, 0, 66, 1), draft.map().zones().get(7).box());
+        assertEquals(9, draft.marker("ai", "west", "patrol"));
+        assertEquals(10, draft.marker("event", "west", "signal"));
+        var original = draft.map();
+        box(-4, -6);
+        assertEquals(8, draft.marker("loot", "west", "tools"));
+        assertEquals(8, draft.marker("loot", "west", "tools"));
+        var changed = draft.map();
+        assertEquals(base, changed.forPlayers());
+        assertEquals(new Box(-6, 65, -1, -3, 68, 2), changed.zones().get(7).box());
+        assertEquals("tools", changed.zones().get(7).profile());
+        assertEquals(original.zones().subList(8, 10), changed.zones().subList(8, 10));
+        draft.undo();
+        assertEquals(original, draft.map());
+        draft.remove(9);
+        assertTrue(draft.map().markers("ai").isEmpty());
+        draft.undo();
+        draft.save(maps);
+        var reopened = new MapDraft("yard", WORLD, maps.load("yard"));
+        assertEquals(original, reopened.map());
+        assertEquals("patrol", reopened.map().markers("ai").getFirst().profile());
+        assertEquals("signal", reopened.map().markers("event").getFirst().profile());
+        reopened.requireClean();
+    }
+
+    @Test void invalidMarkerArgumentsLeaveDraftAndHistoryIntact() {
+        assertThrows(IllegalArgumentException.class, () -> draft.marker("loot", "shelf", "tools"));
+        box(0, 1);
+        assertThrows(IllegalArgumentException.class, () -> draft.marker("Bad", "shelf", "tools"));
+        assertThrows(IllegalArgumentException.class, () -> draft.marker("loot", "a".repeat(33), "tools"));
+        assertThrows(IllegalArgumentException.class, () -> draft.marker("loot", "shelf", "../tools"));
+        assertTrue(draft.map().zones().isEmpty());
+        assertThrows(IllegalArgumentException.class, draft::undo);
+    }
+
     @Test void invalidOrStaleSavePreservesWorkAndSaveAsUsesANewBaseline(@TempDir Path path) throws IOException {
         var maps = new MapLibrary(path);
         assertThrows(IllegalArgumentException.class, () -> draft.save(maps));

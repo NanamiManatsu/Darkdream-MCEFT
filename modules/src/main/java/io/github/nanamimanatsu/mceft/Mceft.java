@@ -3,6 +3,7 @@ package io.github.nanamimanatsu.mceft;
 import com.mojang.logging.LogUtils;
 import io.github.nanamimanatsu.mceft.catalog.ItemCatalog;
 import io.github.nanamimanatsu.mceft.environment.EnvironmentRounds;
+import io.github.nanamimanatsu.mceft.environment.MapLayout;
 import io.github.nanamimanatsu.mceft.environment.MapLibrary;
 import io.github.nanamimanatsu.mceft.storage.StashService;
 import net.minecraft.network.chat.Component;
@@ -26,7 +27,9 @@ import org.slf4j.Logger;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Mod(Mceft.ID)
 public final class Mceft {
@@ -197,6 +200,15 @@ public final class Mceft {
         trials.disconnect(player.getUUID());
         try { stashes.disconnect(player.getUUID()); }
         catch (IOException ex) { LOG.error("MCEFT failed to close stash", ex); }
+    }
+
+    /**
+     * Server thread only. Query the pinned named map once when preparing a feature for this round.
+     * Empty optional means no matching active map. A present empty list means no markers of this type.
+     * Resolving profiles and actually spawning entities or items belongs to each consuming system.
+     */
+    public Optional<List<MapLayout.Marker>> markers(UUID raid, String mapName, String type) {
+        return trials == null ? Optional.empty() : trials.markers(raid, mapName, type);
     }
 
     public Optional<ItemCatalog> catalog() {

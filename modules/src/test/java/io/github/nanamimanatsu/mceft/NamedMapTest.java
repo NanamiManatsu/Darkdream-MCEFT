@@ -177,6 +177,42 @@ class NamedMapTest implements MapTrial.Players {
         assertNull(inbox.layout());
     }
 
+    @Test void serverQueriesPinnedMarkersButPlayersNeverReceiveThem(@TempDir Path dir) throws IOException {
+        var library = new MapLibrary(dir);
+        var trials = new MapTrials(library);
+        var draft = new MapDraft("yard", WORLD.toString(), map(12000));
+        var point = new BlockPos(2, 50, 41);
+        draft.select(true, point);
+        draft.select(false, point);
+        draft.marker("loot", "table", "supplies");
+        draft.select(false, point.offset(3, 2, 1));
+        draft.marker("ai", "table", "patrol");
+        library.save("yard", draft.map(), null);
+
+        assertTrue(trials.markers(raid, "yard", "loot").isEmpty());
+        var packet = trials.join("yard", A, raid, at(A, -9));
+        assertEquals(map(12000), packet.layout());
+        assertEquals(map(12000), copy(packet, MapChannel.Layout.CODEC).layout());
+        var preview = new EditorChannel.Preview("yard", draft.map(), point, null, false);
+        assertEquals(1, copy(preview, EditorChannel.Preview.CODEC).layout().markers("loot").size());
+        assertTrue(trials.markers(raid, "yard", "custom").orElseThrow().isEmpty());
+        assertTrue(trials.markers(UUID.randomUUID(), "yard", "ai").isEmpty());
+        assertTrue(trials.markers(raid, "other", "ai").isEmpty());
+        var loot = trials.markers(raid, "yard", "loot").orElseThrow();
+        assertEquals(new MapLayout.Marker("table", new Box(2, 50, 41, 3, 51, 42), "supplies"), loot.getFirst());
+        assertEquals("patrol", trials.markers(raid, "yard", "ai").orElseThrow().getFirst().profile());
+        assertThrows(UnsupportedOperationException.class, loot::clear);
+
+        library.save("yard", map(12000), draft.map());
+        trials.join("yard", B, raid, at(B, 9));
+        assertEquals(loot, trials.markers(raid, "yard", "loot").orElseThrow());
+        trials.tick(EnvironmentRounds.DURATION_MS, this);
+        assertTrue(trials.markers(raid, "yard", "loot").isEmpty());
+        var next = UUID.randomUUID();
+        trials.join("yard", A, next, at(A, -9));
+        assertTrue(trials.markers(next, "yard", "loot").orElseThrow().isEmpty());
+    }
+
     @Test void roomsAreJoinedWithoutFillingCornersOrSharingDoorChanges() {
         var scene = RouteLayout.compile(map(12000)).scene();
         var listener = scene.open(0);

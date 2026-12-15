@@ -2,11 +2,14 @@ package io.github.nanamimanatsu.mceft;
 
 import io.github.nanamimanatsu.mceft.environment.EnvironmentRounds;
 import io.github.nanamimanatsu.mceft.environment.EnvironmentRounds.Listener;
+import io.github.nanamimanatsu.mceft.environment.MapLayout;
 import io.github.nanamimanatsu.mceft.environment.MapLibrary;
 
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** One route snapshot per name for the current clock. The empty name identifies the relative demo. */
@@ -31,6 +34,12 @@ final class MapTrials {
         selected.join(listener);
         return selected.layout() == null ? null
                 : new MapChannel.Layout(listener.session(), listener.subscription(), raid, name, selected.layout());
+    }
+
+    Optional<List<MapLayout.Marker>> markers(UUID raid, String name, String type) {
+        var trial = routes.get(name);
+        if (trial == null || trial.layout() == null || !trial.raid().equals(raid)) return Optional.empty();
+        return Optional.of(trial.layout().markers(type));
     }
 
     void disconnect(UUID player) { routes.values().forEach(trial -> trial.disconnect(player)); }

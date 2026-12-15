@@ -2,9 +2,13 @@ package io.github.nanamimanatsu.mceft.environment;
 
 import io.github.nanamimanatsu.mceft.audio.room.RoomScene.Box;
 import io.github.nanamimanatsu.mceft.environment.MapLayout.Kind;
+import io.github.nanamimanatsu.mceft.environment.MapLayout.Marker;
 import io.github.nanamimanatsu.mceft.environment.MapLayout.Zone;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -26,6 +30,10 @@ class MapLayoutTest {
 
     private static Zone area(Kind kind, String id, Box box) {
         return new Zone(kind, id, box, null, null, false, kind == EXIT ? 8_000 : 0);
+    }
+
+    private static Zone marker(String type, String id, Box box, String profile) {
+        return new Zone(MARKER, id, box, null, null, false, 0, type, profile);
     }
 
     private static MapLayout complete(Zone... extras) {
@@ -120,6 +128,74 @@ class MapLayoutTest {
                 () -> new MapLayout(1, DIMENSION, Collections.nCopies(limit + 1, DOORWAY)));
         String tooMany = max.json().replaceFirst("\\[", "[" + new com.google.gson.Gson().toJson(DOORWAY) + ",");
         assertThrows(IllegalArgumentException.class, () -> MapLayout.parse(tooMany));
+    }
+
+    @Test void legacyV1HasNoMarkerFieldsAndPlayerCopiesKeepOnlyTheOriginalGeometry() {
+        var old = MapLayout.parse("""
+                {"version":1,"dimension":"minecraft:overworld","zones":[{"kind":"INDOOR","id":"hall",
+                 "box":{"x0":0,"y0":0,"z0":0,"x1":2,"y1":3,"z1":2},"open":false,"holdMs":0}]}
+                """);
+        assertEquals(List.of(HALL), old.zones());
+        assertTrue(old.markers("loot").isEmpty());
+        assertEquals(old, old.forPlayers());
+        var map = complete(HALL, marker("loot", "west", WEST, "crate"), DOORWAY,
+                marker("ai", "guard", DOORWAY.box(), "patrol"), YARD);
+        var players = map.forPlayers();
+        assertEquals(complete(HALL, DOORWAY, YARD), players);
+        assertDoesNotThrow(players::validate);
+        assertFalse(players.json().contains("markerType"));
+        assertFalse(players.json().contains("profile"));
+        assertEquals(List.of(new Marker("west", WEST, "crate")), map.markers("loot"));
+    }
+
+    @Test void arbitraryMarkerTypesSurviveReloadAndOnlyTypeAndIdMustBeUnique(@TempDir Path dir) throws IOException {
+        var loot = marker("loot", "hall", HALL.box(), "crate");
+        var map = complete(HALL, loot, marker("ai", "hall", HALL.box(), "guard"),
+                marker("custom_v2", "hall", HALL.box(), "special-1"), marker("loot", "second", WEST, "crate"));
+        new MapLibrary(dir).save("test", map, null);
+        var loaded = new MapLibrary(dir).load("test");
+        assertEquals(map, loaded);
+        assertEquals(List.of(new Marker("hall", HALL.box(), "crate"), new Marker("second", WEST, "crate")),
+                loaded.markers("loot"));
+        assertEquals(List.of(new Marker("hall", HALL.box(), "guard")), loaded.markers("ai"));
+        assertEquals(List.of(new Marker("hall", HALL.box(), "special-1")), loaded.markers("custom_v2"));
+        assertThrows(UnsupportedOperationException.class, () -> loaded.markers("ai").clear());
+        var duplicates = complete(loot, marker("loot", "hall", EAST, "different"));
+        assertThrows(IllegalArgumentException.class, duplicates::validate);
+    }
+
+    @Test void markerParametersAreExclusiveRequiredAndStrictlyTyped() {
+        assertThrows(IllegalArgumentException.class, () -> area(MARKER, "a", WEST));
+        assertThrows(IllegalArgumentException.class, () -> marker("loot", "a", WEST, null));
+        assertThrows(IllegalArgumentException.class, () -> marker("", "a", WEST, "b"));
+        assertThrows(IllegalArgumentException.class, () -> marker("loot", "a", WEST, "../b"));
+        assertThrows(IllegalArgumentException.class, () -> marker("loot", "a".repeat(33), WEST, "b"));
+        assertThrows(IllegalArgumentException.class, () -> complete().markers("BAD"));
+        assertThrows(IllegalArgumentException.class, () -> new Zone(MARKER, "a", WEST, "a", "b", false, 0, "ai", "x"));
+        assertThrows(IllegalArgumentException.class, () -> new Zone(MARKER, "a", WEST, null, null, true, 0, "ai", "x"));
+        assertThrows(IllegalArgumentException.class, () -> new Zone(MARKER, "a", WEST, null, null, false, 1, "ai", "x"));
+        String json = complete(marker("loot", "a", EAST, "crate")).json();
+        for (String bad : List.of(json.replace("MARKER", "OUTDOOR"), json.replace(",\"profile\":\"crate\"", ""),
+                json.replace("\"crate\"", "null"), json.replace("\"loot\"", "1"),
+                json.replace("\"loot\"", "\"loot\",\"markerType\":\"ai\""))) {
+            assertThrows(IllegalArgumentException.class, () -> MapLayout.parse(bad));
+        }
+    }
+
+    @Test void markersShareTheZoneAndByteLimitsWithOrdinaryGeometry() {
+        var zones = new ArrayList<>(complete().zones());
+        String longest = "a".repeat(32);
+        while (zones.size() < MapLayout.MAX_ZONES) {
+            zones.add(marker(longest, "p" + zones.size(), WEST, longest));
+        }
+        var map = new MapLayout(1, DIMENSION, zones);
+        assertDoesNotThrow(map::validate);
+        String json = map.json();
+        String atLimit = json + " ".repeat(MapLayout.MAX_JSON_BYTES - json.length());
+        assertEquals(map, MapLayout.parse(atLimit));
+        assertThrows(IllegalArgumentException.class, () -> MapLayout.parse(atLimit + " "));
+        zones.add(marker("loot", "overflow", WEST, "crate"));
+        assertThrows(IllegalArgumentException.class, () -> new MapLayout(1, DIMENSION, zones));
     }
 
     @Test void strictWireFormatRejectsUnknownDuplicateMissingOrCoercedFields() {

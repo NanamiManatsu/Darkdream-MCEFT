@@ -1,6 +1,7 @@
 package io.github.nanamimanatsu.mceft;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.suggestion.Suggestion;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -22,10 +23,13 @@ class MapEditorTest {
     }
 
     // Parsing only needs a permission level. No server, player or world is started.
-    private boolean parses(String command, int permission) {
-        var source = new CommandSourceStack(CommandSource.NULL, Vec3.ZERO, Vec2.ZERO, null,
+    private static CommandSourceStack source(int permission) {
+        return new CommandSourceStack(CommandSource.NULL, Vec3.ZERO, Vec2.ZERO, null,
                 permission, "editor", Component.literal("editor"), null, null);
-        var result = dispatcher.parse("mceftmap " + command, source);
+    }
+
+    private boolean parses(String command, int permission) {
+        var result = dispatcher.parse("mceftmap " + command, source(permission));
         return !result.getReader().canRead() && result.getContext().getCommand() != null;
     }
 
@@ -33,14 +37,22 @@ class MapEditorTest {
         for (String command : List.of("new farm", "open farm", "list", "a", "b look", "a ~ ~-1 ~", "b -6 60 7",
                 "spawn west", "spawn east", "exit west 1", "exit east 300", "room yard outdoor", "room cabin indoor",
                 "link front door yard cabin closed", "link side window cabin yard open", "link path opening yard cabin open",
+                "mark loot shelf supplies", "mark ai yard patrol", "mark event yard signal",
                 "remove 1", "undo", "check", "show", "show 2", "save", "saveas copy", "close", "close discard")) {
             assertTrue(parses(command, 2), command);
             assertFalse(parses(command, 1), command);
         }
     }
 
+    @Test void markerTypeSuggestionsLeaveRoomForOtherConsumers() {
+        var result = dispatcher.parse("mceftmap mark ", source(2));
+        var suggestions = dispatcher.getCompletionSuggestions(result).join().getList();
+        assertEquals(List.of("ai", "loot"), suggestions.stream().map(Suggestion::getText).sorted().toList());
+    }
+
     @Test void badArgumentsNeverReachDraftOperations() {
         for (String command : List.of("a 1 2", "b look extra", "spawn north", "exit east 0", "exit west 301",
+                "mark", "mark loot", "mark loot shelf", "mark ai yard patrol extra",
                 "room yard outside", "link path opening yard cabin closed", "remove 0", "remove 129", "show 0")) {
             assertFalse(parses(command, 2), command);
         }
