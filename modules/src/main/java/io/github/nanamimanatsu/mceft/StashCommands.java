@@ -37,6 +37,7 @@ public final class StashCommands {
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         AudioPreviewCommands.stop();
         MapCommands.clear();
+        Mceft.PREVIEW = null;
         Mceft.ENVIRONMENT.clear();
         Mceft.INBOX.clear();
     }

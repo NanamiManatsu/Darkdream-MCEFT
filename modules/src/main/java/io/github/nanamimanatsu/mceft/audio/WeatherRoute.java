@@ -9,7 +9,9 @@ import io.github.nanamimanatsu.mceft.audio.room.RoomScene;
 import io.github.nanamimanatsu.mceft.environment.RaidEnvironment;
 import io.github.nanamimanatsu.mceft.environment.RaidEnvironment.Keyframe;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.SplittableRandom;
 import java.util.UUID;
@@ -22,8 +24,6 @@ public final class WeatherRoute {
     private static final UUID RAID = new UUID(0, 72);
     private static final RoomScene ROOMS = RoomScene.demo();
     private static final Profile OUTSIDE = new Profile(0, 0, 1, 1);
-    private static final Profile CABIN = new Profile(0, 4, .20, .80);
-    private static final Profile UPSTAIRS = new Profile(4, 8, .20, .80);
 
     // Accelerated only for this demonstration: 20:45 to 22:45 in sixteen seconds.
     private static final RaidEnvironment FORECAST = new RaidEnvironment(RAID, 20 * 3600 + 45 * 60, 450,
@@ -56,7 +56,8 @@ public final class WeatherRoute {
 
     /** A continuous listener. The sample cursor and all filter memories span buffer boundaries. */
     static final class Renderer {
-        private final RoomScene.Session rooms = ROOMS.open();
+        private final RoomScene.Session rooms;
+        private final Map<String, Profile> profiles = new HashMap<>();
         private final AmbientListener listener;
         private final HeadphoneMixer mixer = new HeadphoneMixer();
         private final Ambience sound = new Ambience();
@@ -64,17 +65,23 @@ public final class WeatherRoute {
         private int frame;
 
         Renderer(UUID raid, int length) {
+            this(raid, length, ROOMS);
+        }
+
+        Renderer(UUID raid, int length, RoomScene scene) {
+            rooms = scene.open();
+            for (var room : scene.rooms()) {
+                if (!room.indoor()) continue;
+                var bounds = room.areas().stream().reduce(RoomScene.Box::unionBounds).orElseThrow();
+                profiles.put(room.id(), new Profile(bounds.y0(), bounds.y1(), .20, .80));
+            }
             listener = new AmbientListener(raid, DaylightMix.DEFAULT);
             this.length = length;
         }
 
         void block(short[] samples, int start, RaidEnvironment.State weather, double x, double y, double z) {
             var room = rooms.update(x, y, z, frame == 0 ? 0 : (double) BLOCK / RATE);
-            var profile = switch (room.roomId()) {
-                case "cabin" -> CABIN;
-                case "upstairs" -> UPSTAIRS;
-                default -> OUTSIDE;
-            };
+            var profile = profiles.getOrDefault(room.roomId(), OUTSIDE);
             var levels = listener.update(weather, Season.TEMPERATE, room, profile, y);
             int end = Math.min(start + BLOCK, samples.length);
             for (int i = start; i < end; i++, frame++) {

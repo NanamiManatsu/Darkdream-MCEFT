@@ -17,10 +17,6 @@ public final class MapCourse {
         Gate(int centerX) { this.centerX = centerX; }
 
         public int centerX() { return centerX; }
-
-        private boolean contains(double x, double y, double z) {
-            return x >= centerX - 1 && x < centerX + 2 && y >= -2 && y < 3 && z >= -1 && z < 2;
-        }
     }
 
     public enum Phase { SEEK_SPAWN, TRAVELLING, COUNTDOWN, EXTRACTED, EXPIRED }
@@ -45,9 +41,15 @@ public final class MapCourse {
 
     private final UUID raid;
     private final long durationMs;
+    private final RouteLayout layout;
     private final Map<UUID, Track> players = new HashMap<>();
 
     public MapCourse(UUID raid, long durationMs) {
+        this(raid, durationMs, RouteLayout.demo());
+    }
+
+    public MapCourse(UUID raid, long durationMs, RouteLayout layout) {
+        this.layout = Objects.requireNonNull(layout);
         this.raid = Objects.requireNonNull(raid);
         if (durationMs <= 0) throw new IllegalArgumentException("Invalid round duration");
         this.durationMs = durationMs;
@@ -73,19 +75,20 @@ public final class MapCourse {
         track.lastMs = elapsedMs;
 
         Gate exit = previous.exit();
-        boolean atExit = exit != null && exit.contains(x, y, z);
+        var target = exit == null ? null : layout.gate(exit);
+        boolean atExit = target != null && target.exit().contains(x, y, z);
         // A late last tick can confirm a hold completed by the deadline, including exact equality.
         long held = previous.phase == Phase.COUNTDOWN ? Math.min(elapsedMs, durationMs) - track.enteredMs : 0;
-        if (atExit && held >= HOLD_MS) {
+        if (atExit && held >= target.holdMs()) {
             track.progress = new Progress(Phase.EXTRACTED, previous.spawn, 0);
         } else if (elapsedMs >= durationMs) {
             track.progress = new Progress(Phase.EXPIRED, previous.spawn, 0);
         } else if (previous.spawn == null) {
-            if (Gate.WEST.contains(x, y, z)) track.progress = new Progress(Phase.TRAVELLING, Gate.WEST, 0);
-            else if (Gate.EAST.contains(x, y, z)) track.progress = new Progress(Phase.TRAVELLING, Gate.EAST, 0);
+            if (layout.gate(Gate.WEST).spawn().contains(x, y, z)) track.progress = new Progress(Phase.TRAVELLING, Gate.WEST, 0);
+            else if (layout.gate(Gate.EAST).spawn().contains(x, y, z)) track.progress = new Progress(Phase.TRAVELLING, Gate.EAST, 0);
         } else if (atExit) {
             if (previous.phase != Phase.COUNTDOWN) track.enteredMs = elapsedMs;
-            track.progress = new Progress(Phase.COUNTDOWN, previous.spawn, HOLD_MS - held);
+            track.progress = new Progress(Phase.COUNTDOWN, previous.spawn, target.holdMs() - held);
         } else {
             track.cancelHold();
         }

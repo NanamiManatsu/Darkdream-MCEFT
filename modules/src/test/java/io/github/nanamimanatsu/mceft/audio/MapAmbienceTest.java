@@ -1,5 +1,6 @@
 package io.github.nanamimanatsu.mceft.audio;
 
+import io.github.nanamimanatsu.mceft.audio.room.RoomScene;
 import io.github.nanamimanatsu.mceft.environment.RaidEnvironment;
 import io.github.nanamimanatsu.mceft.environment.RaidEnvironment.Keyframe;
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,17 @@ class MapAmbienceTest {
             }
         }
         assertTrue(indoors > 0 && outdoors > indoors);
+    }
+
+    @Test void aCustomRoomAtWorldHeightUsesTheSameRelativeRainProfile() {
+        var room = new RoomScene.Room("hall", true, List.of(new RoomScene.Box(38, 70, 60, 43, 74, 63)));
+        var map = new MapAmbience(RAIN, new RoomScene(List.of(room), List.of()));
+        var demo = new MapAmbience(RAIN);
+        for (int ms = 0; ms < 1000; ms += 20) {
+            map.update(ms, 39, 71, 61);
+            demo.update(ms, 1, 1, 0);
+            assertArrayEquals(demo.nextChunk(), map.nextChunk());
+        }
     }
 
     @Test void upstairsHeightUsesItsOwnFloorAndTheSameRoomProfile() {

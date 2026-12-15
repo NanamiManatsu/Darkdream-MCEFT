@@ -66,7 +66,7 @@ final class AudioPreviewCommands {
 
     static void follow(Minecraft mc, UUID token, EnvironmentInbox.Reading reading, MapChannel.Anchor anchor) {
         prepare(mc, token, true, SoundSource.WEATHER);
-        ambience = new MapAmbience(reading.timeline());
+        ambience = new MapAmbience(reading.timeline(), Mceft.MAP.layout().scene());
         position(mc, reading.elapsedMs(), anchor);
         PLAYER.start(ambience, device, volume(mc), mc.isPaused());
     }

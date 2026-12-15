@@ -5,6 +5,8 @@ import io.github.nanamimanatsu.mceft.environment.EnvironmentRounds.Listener;
 import io.github.nanamimanatsu.mceft.environment.MapCourse;
 import io.github.nanamimanatsu.mceft.environment.MapCourse.Gate;
 import io.github.nanamimanatsu.mceft.environment.MapCourse.Progress;
+import io.github.nanamimanatsu.mceft.environment.MapLayout;
+import io.github.nanamimanatsu.mceft.environment.RouteLayout;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.HashMap;
@@ -23,14 +25,23 @@ final class MapTrial {
 
     private final MapCourse course;
     private final MapChannel.Anchor anchor;
+    private final MapLayout layout;
     private final Map<UUID, Visit> active = new HashMap<>();
 
     MapTrial(UUID raid, Feet first) {
+        layout = null;
         course = new MapCourse(raid, EnvironmentRounds.DURATION_MS);
         anchor = new MapChannel.Anchor(first.dimension, (int) Math.floor(first.x) - Gate.WEST.centerX(),
                 (int) Math.floor(first.y), (int) Math.floor(first.z));
     }
 
+    MapTrial(UUID raid, MapLayout layout) {
+        this.layout = layout;
+        course = new MapCourse(raid, EnvironmentRounds.DURATION_MS, RouteLayout.compile(layout));
+        anchor = MapChannel.Anchor.absolute(layout);
+    }
+
+    MapLayout layout() { return layout; }
     UUID raid() { return course.raid(); }
 
     void join(Listener listener) {
