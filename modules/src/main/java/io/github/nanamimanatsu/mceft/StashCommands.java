@@ -4,12 +4,14 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 @EventBusSubscriber(modid = Mceft.ID, value = Dist.CLIENT)
@@ -17,6 +19,7 @@ public final class StashCommands {
     @SubscribeEvent
     public static void show(ClientTickEvent.Post event) {
         var mc = Minecraft.getInstance();
+        AudioPreviewCommands.tick(mc);
         if (mc.player != null && mc.screen == null && Mceft.INBOX.showing() && Mceft.INBOX.view() != null) {
             mc.setScreen(new StashScreen());
         }
@@ -24,7 +27,13 @@ public final class StashCommands {
 
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        AudioPreviewCommands.stop();
         Mceft.INBOX.clear();
+    }
+
+    @SubscribeEvent
+    public static void reload(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener((ResourceManagerReloadListener) manager -> AudioPreviewCommands.stop());
     }
 
     @SubscribeEvent
@@ -33,9 +42,11 @@ public final class StashCommands {
         if (connection == null || !connection.hasChannel(StashChannel.Request.TYPE)
                 || !connection.hasChannel(StashChannel.Response.TYPE)) return;
         event.getDispatcher().register(Commands.literal("mceft")
+                .then(AudioPreviewCommands.commands())
                 .then(Commands.argument("operation", StringArgumentType.greedyString()).executes(ctx -> {
                     String command = StringArgumentType.getString(ctx, "operation").trim();
                     if (command.length() > StashChannel.COMMAND_LIMIT) return 0;
+                    if ("leave".equals(command)) AudioPreviewCommands.stop();
                     try {
                         PacketDistributor.sendToServer(command.equals("stash")
                                 ? Mceft.INBOX.openScreen() : Mceft.INBOX.begin(command));

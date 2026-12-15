@@ -2,6 +2,8 @@
 
 **第二轮专题**　[13 · 部位失效、动作限制与局后恢复](13-body-health.md) · [14 · 伤势联动、体力疲劳与资源归零](14-injuries-survival.md) · [身体与生存设计](../design/character-health.md)
 
+**环境声对照**　[16 · 场次时钟、天气与听者环境声](16-environment-audio.md) · [木屋与室外对照试听](../../modules/README.md)
+
 记录可复核的观察、来源位置和待验证问题。区分参考工程的行为与本项目的设计建议。
 
 [08 · Fence 信誉从哪里来](08-fence-standing.md) · [多来源信誉与验收](../design/scav-profile.md)
