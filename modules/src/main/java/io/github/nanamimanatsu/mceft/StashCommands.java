@@ -19,6 +19,7 @@ public final class StashCommands {
     @SubscribeEvent
     public static void show(ClientTickEvent.Post event) {
         var mc = Minecraft.getInstance();
+        EnvironmentCommands.tick(mc);
         AudioPreviewCommands.tick(mc);
         if (mc.player != null && mc.screen == null && Mceft.INBOX.showing() && Mceft.INBOX.view() != null) {
             mc.setScreen(new StashScreen());
@@ -28,6 +29,7 @@ public final class StashCommands {
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         AudioPreviewCommands.stop();
+        Mceft.ENVIRONMENT.clear();
         Mceft.INBOX.clear();
     }
 
@@ -43,6 +45,7 @@ public final class StashCommands {
                 || !connection.hasChannel(StashChannel.Response.TYPE)) return;
         event.getDispatcher().register(Commands.literal("mceft")
                 .then(AudioPreviewCommands.commands())
+                .then(EnvironmentCommands.commands())
                 .then(Commands.argument("operation", StringArgumentType.greedyString()).executes(ctx -> {
                     String command = StringArgumentType.getString(ctx, "operation").trim();
                     if (command.length() > StashChannel.COMMAND_LIMIT) return 0;

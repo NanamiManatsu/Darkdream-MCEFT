@@ -4,6 +4,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.logging.LogUtils;
 import io.github.nanamimanatsu.mceft.audio.ListeningRoute.Mode;
 import io.github.nanamimanatsu.mceft.audio.PreviewPlayer;
+import io.github.nanamimanatsu.mceft.audio.WeatherRoute;
 import io.github.nanamimanatsu.mceft.audio.output.OpenAlOutput;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
@@ -14,10 +15,11 @@ import net.minecraft.sounds.SoundSource;
 import java.util.Locale;
 import java.util.UUID;
 
-/** Opt-in local comparison inside an active MCEFT session. No preview data goes on the wire. */
+/** Opt-in comparisons use the same local output for fixed and server-timed weather. */
 final class AudioPreviewCommands {
     private static final PreviewPlayer PLAYER = new PreviewPlayer(OpenAlOutput::new);
     private static UUID session;
+    private static boolean synced;
     private static String device;
     private static SoundSource category;
 
@@ -36,9 +38,7 @@ final class AudioPreviewCommands {
                     ctx.getSource().sendFailure(Component.literal("请先执行 /mceft enter"));
                     return 0;
                 }
-                session = view.session();
-                device = mc.options.soundDevice().get();
-                category = mode.ambient() ? SoundSource.WEATHER : SoundSource.PLAYERS;
+                prepare(mc, view.session(), false, mode.ambient() ? SoundSource.WEATHER : SoundSource.PLAYERS);
                 PLAYER.start(mode, device, volume(mc), mc.isPaused());
                 String scene = switch (mode) {
                     case WEATHER -> "风雨入夜 · 第 4 秒进屋，第 12 秒出屋";
@@ -56,6 +56,33 @@ final class AudioPreviewCommands {
         }));
     }
 
+    static void playSynced(Minecraft mc, UUID token, EnvironmentInbox.Reading sample, boolean outside) {
+        prepare(mc, token, true, SoundSource.WEATHER);
+        PLAYER.start(() -> WeatherRoute.render(sample.timeline(), sample.elapsedMs(), sample.remainingMs(), outside),
+                device, volume(mc), mc.isPaused());
+    }
+
+    private static void prepare(Minecraft mc, UUID token, boolean fromRound, SoundSource source) {
+        session = token;
+        synced = fromRound;
+        device = mc.options.soundDevice().get();
+        category = source;
+        String hint = muteHint(mc.options.getSoundSourceVolume(SoundSource.MASTER),
+                mc.options.getSoundSourceVolume(source), source);
+        if (!hint.isEmpty()) mc.player.displayClientMessage(Component.literal(hint), false);
+    }
+
+    static String muteHint(float master, float group, SoundSource source) {
+        if (master > 0 && group > 0) return "";
+        String label = source == SoundSource.WEATHER ? "天气音量" : "玩家音量";
+        String muted = master > 0 ? label : group > 0 ? "主音量" : "主音量和" + label;
+        return "MCEFT 试听已静音（" + muted + "为 0），请检查游戏「音乐和声音」设置";
+    }
+
+    static void stopSynced() {
+        if (synced) stop();
+    }
+
     static void tick(Minecraft mc) {
         if (session == null) return;
         var view = Mceft.INBOX.view();
@@ -68,6 +95,7 @@ final class AudioPreviewCommands {
         if (!PLAYER.active()) {
             var failure = PLAYER.takeFailure();
             session = null;
+            synced = false;
             if (failure != null) {
                 LogUtils.getLogger().warn("MCEFT audio preview unavailable", failure);
                 mc.player.displayClientMessage(Component.literal("MCEFT 独立声音输出不可用，请检查音频设备后重试"), false);
@@ -78,6 +106,7 @@ final class AudioPreviewCommands {
     static void stop() {
         PLAYER.stop();
         session = null;
+        synced = false;
         device = null;
     }
 
