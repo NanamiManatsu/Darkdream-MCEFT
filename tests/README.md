@@ -102,3 +102,30 @@ Set-Location modules
 甲放下装有电池的背包，乙拾取后先撤离。甲断线，服务器重启。按实例 ID 检查，背包和电池各一件，均归乙所有。
 
 [更多预研用例](../docs/research/01-inventory-raid.md)
+
+## 战局声音原型
+
+使用 JDK 21。先在仓库根目录构建类文件，再执行[离线导出](audio/ExportListeningRoute.java)。输出为 `modules/build/reports/audio-preview/` 下四份 8 秒、48 kHz、16 位、单声道 WAV。使用相同的合成输入，便于在同一时刻比较。重复导出覆盖该目录下同名文件。
+
+```powershell
+& .\modules\gradlew.bat -p modules classes
+& (Join-Path $env:JAVA_HOME 'bin/java.exe') -cp modules/build/classes/java/main tests/audio/ExportListeningRoute.java
+```
+
+默认测试不要求声卡。额外的两项 OpenAL 测试需要本机输出设备，只提交全零采样。在单独的 PowerShell 会话启用以下环境变量，并强制复跑测试以免沿用旧报告。
+
+```powershell
+$env:MCEFT_TEST_OPENAL = 'true'
+& .\modules\gradlew.bat -p modules test --tests '*audio.*' --rerun
+```
+
+| 场景 | 应核对的结果 |
+| --- | --- |
+| 在同一开发服先尝试试听，再进入会话 | 无会话时不打开设备。进入后[试听命令](../modules/README.md)仅在本机生效 |
+| 切换、暂停、停止、退出，或解码期间退出 | 新请求替换旧请求，旧任务不能再打开输出。暂停不重播已结束的声音。退出后原版上下文不变 |
+| 同一段音频反复导出 | 同一模式样本可重复。切换版前 2 秒和最后 1 秒与普通版逐样本一致。两种测试预设有区别，首尾无突跳 |
+| 角色体力或氧气分别测试 14.99、15、15.01 点 | 未屏息时严格低于 15 点才触发相应条件。关闭体力触发不影响低氧分支 |
+| 从独立耳机切到附属耳机再摘下，含渐变中途改目标 | 当前值连续过渡。无耳机时保留头部、面部的闷音选择，退出清除混音历史 |
+| 室内外切换、同屋拼接、上下楼、快速折返和两房多门 | 按三维范围选择房间。同屋不重新触发过渡，门状态按场次隔离。此处仅检查直接连通性 |
+
+本次开发环境实测了一个静音客户端和本机开发服的进入拦截、清晰与温暖预设切换、停止、切换版、离场及原版上下文保持。设备拔插、热重载、真实听感和远端听者尚未实机验收。音频测试素材为程序合成的雨声、接触声与气流声，无需外部录音。
