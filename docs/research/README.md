@@ -2,6 +2,8 @@
 
 记录可复核的观察、来源位置和待验证问题。区分参考工程的行为与本项目的设计建议。
 
+[12 · 自由观察、镜头起伏与转头同步](12-freelook-camera.md) · [分视角动画与验收](../design/character-presentation.md)
+
 [11 · 技能、负重与身体体力](11-skills-load-stamina.md) · [属性与成长设计](../design/character-attributes.md)
 
 [10 · 移动惯性与姿态衔接](10-inertia-posture.md) · [过渡动作与验收场景](../design/player-motion.md)
