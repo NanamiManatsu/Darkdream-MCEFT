@@ -2,7 +2,7 @@
 
 2026-12-15 · [设计与用例](../design/character-health.md) · [预研 13](13-body-health.md) · [清单 #59](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/59) · [研究单 #66](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/66)
 
-**范围**　维护者提供的 SPT5 样本和配套 1.3.5.48982 客户端。以下为静态观察和算例。数值仅用于复核该版本，未验证实际帧序、联网表现或其他版本。项目决定与候选规则分列在设计稿。
+**范围**　维护者提供的 SPT5 样本和配套 1.3.5.48982 客户端。以下为静态观察和算例，未验证实际帧序、联网表现或其他版本。MCEFT 采用的基础参数和结算顺序见设计稿 2.8 与 2.9。
 
 **定位**　沿用预研 13 的行号约定。G 为 `database/globals.json`，T 为 `database/templates/items.json`，均相对 `SPT_Runtime/SPT_Data/`。服务端路径前缀为 `server-src/SPTarkov.Server.Core.`。D 为 `dump.cs` 声明，S 为 `script.json` 入口，配合对应客户端逻辑核对。客户端、G、T 的 SHA-256 前 12 位依次为 `48fb50838455`、`ce6e131f862d`、`8b9f17f621f6`。
 
@@ -82,5 +82,7 @@
 ### 结算和下一局
 
 允许保存健康的常规 PMC 路径先处理部位生命，再单独写回能量和水分。后者通常将结算值舍入至最近整数，另有旧档超上限分支。此处没有沿用死亡时部位生命的 30%。脱水、力竭在跳过保存的集合里。服务端两项资源基础恢复各 60 点/小时。仅凭这些入口无法判定客户端在各种失败结局提交的原值，或证明体力疲劳跨局保留。转场与玩家 SCAV 的路径单独核对。
+
+**项目决定**　MCEFT 在同一服务端刻优先处理已生效的饮食，力竭与脱水均先检查补充结果。PMC 在失败时也保留实际能量和水分，跨局保留小数。临时体力和疲劳随本次参局结算清除。这些边界按项目规则验收。
 
 **依据**　`Services.InRaid/LocationLifecycleService.cs` 492–493、617、656–663，`Helpers.Profile/HealthHelper.cs` 18–30、38–53、122–194、203–270、301–306。局内外恢复和角色初始化见预研 13 的 H1、H2、H10–H12、C1–C2、P1–P2。
