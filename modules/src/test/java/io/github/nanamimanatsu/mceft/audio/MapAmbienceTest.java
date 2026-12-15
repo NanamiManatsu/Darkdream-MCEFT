@@ -77,6 +77,69 @@ class MapAmbienceTest {
         assertTrue(highEnergy > lowEnergy && lowEnergy > 0);
     }
 
+    @Test void reversingMidFadeMovesFromTheAudibleMixAndSettlesOnTheSameClosedRoute() {
+        var closed = new MapAmbience(RAIN);
+        var moving = new MapAmbience(RAIN);
+        var outside = new MapAmbience(RAIN);
+        var reference = new MapAmbience(RAIN);
+        double error = 0;
+        for (int ms = 0; ms < 1100; ms += 20) {
+            double target = ms >= 200 && ms < 400 ? .8 : .02;
+            // Hold the server clock still. Only rendered samples should advance the route fade.
+            closed.update(1000, 1, 1, 0, .02);
+            moving.update(1000, 1, 1, 0, target);
+            outside.update(1000, -1, 1, 0);
+            reference.update(1000, 1, 1, 0);
+            var constant = closed.nextChunk();
+            var actual = moving.nextChunk();
+            var yard = outside.nextChunk();
+            var room = reference.nextChunk();
+            if (ms < 200 || ms >= 900) assertArrayEquals(constant, actual);
+            if (ms == 380) assertFalse(Arrays.equals(constant, actual));
+            for (int i = 0; i < actual.length; i++) {
+                double t = ms + (i + 1) * 1000.0 / RATE;
+                // At 400 ms the first ramp has covered 40% of the distance to the open target.
+                double open = t < 400 ? Math.max(0, (t - 200) / 500) : .4 * Math.max(0, (900 - t) / 500);
+                double weight = .02 + (.8 - .02) * open;
+                double expected = room[i] * (1 - weight) + yard[i] * weight;
+                error = Math.max(error, Math.abs(expected - actual[i]));
+            }
+        }
+        assertTrue(error <= 1.01, "PCM rounding error " + error);
+    }
+
+    @Test void openRouteRetainsTheLocalHeightDifferenceAndDoesNotAffectOtherListeners() {
+        var low = new MapAmbience(RAIN);
+        var high = new MapAmbience(RAIN);
+        var sealed = new MapAmbience(RAIN);
+        var outside = new MapAmbience(RAIN);
+        long lowEnergy = 0, highEnergy = 0, sealedEnergy = 0, outsideEnergy = 0;
+        for (int ms = 0; ms < 1000; ms += 20) {
+            low.update(ms, 1, 1, 0, .5);
+            high.update(ms, 1, 3, 0, .5);
+            sealed.update(ms, 1, 1, 0);
+            outside.update(ms, -1, 1, 0);
+            lowEnergy += energy(low.nextChunk());
+            highEnergy += energy(high.nextChunk());
+            sealedEnergy += energy(sealed.nextChunk());
+            outsideEnergy += energy(outside.nextChunk());
+        }
+        assertTrue(0 < sealedEnergy && sealedEnergy < lowEnergy);
+        assertTrue(lowEnergy < highEnergy && highEnergy < outsideEnergy);
+    }
+
+    @Test void invalidOrStaleExposureCannotReplaceTheCurrentEyePositionOrRoute() {
+        var live = new MapAmbience(RAIN);
+        var stable = new MapAmbience(RAIN);
+        live.update(1000, 1, 1, 0, .7);
+        stable.update(1000, 1, 1, 0, .7);
+        live.update(999, -1, 1, 0, 0);
+        for (double invalid : new double[]{Double.NaN, Double.POSITIVE_INFINITY, -.01, 1.01}) {
+            assertThrows(IllegalArgumentException.class, () -> live.update(1001, -1, 1, 0, invalid));
+        }
+        assertArrayEquals(stable.nextChunk(), live.nextChunk());
+    }
+
     @Test void firstUpdateUsesCurrentTimeAndLateOrInvalidPositionsCannotRewindIt() {
         var timeline = new RaidEnvironment(RAID, 43200, 0, List.of(
                 new Keyframe(0, 0, 0, .3), new Keyframe(30, .95, 0, .3)));

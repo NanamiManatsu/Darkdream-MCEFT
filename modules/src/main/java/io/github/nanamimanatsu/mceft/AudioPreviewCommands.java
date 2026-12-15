@@ -64,17 +64,19 @@ final class AudioPreviewCommands {
                 device, volume(mc), mc.isPaused());
     }
 
-    static void follow(Minecraft mc, UUID token, EnvironmentInbox.Reading reading, MapChannel.Anchor anchor) {
+    static void follow(Minecraft mc, UUID token, EnvironmentInbox.Reading reading,
+                       MapChannel.Anchor anchor, double exposure) {
         prepare(mc, token, true, SoundSource.WEATHER);
         ambience = new MapAmbience(reading.timeline(), Mceft.MAP.layout().scene());
-        position(mc, reading.elapsedMs(), anchor);
+        position(mc, reading.elapsedMs(), anchor, exposure);
         PLAYER.start(ambience, device, volume(mc), mc.isPaused());
     }
 
-    static void position(Minecraft mc, long elapsedMs, MapChannel.Anchor anchor) {
+    static void position(Minecraft mc, long elapsedMs, MapChannel.Anchor anchor, double exposure) {
         if (ambience == null) return;
         var player = mc.player;
-        ambience.update(elapsedMs, player.getX() - anchor.x(), player.getEyeY() - anchor.y(), player.getZ() - anchor.z());
+        ambience.update(elapsedMs, player.getX() - anchor.x(), player.getEyeY() - anchor.y(),
+                player.getZ() - anchor.z(), exposure);
     }
 
     static void stopMap() {

@@ -49,6 +49,24 @@ class WeatherRouteTest {
         assertArrayEquals(local, ListeningRoute.render(ListeningRoute.Mode.WEATHER));
     }
 
+    @Test void fullExposureMatchesTheOutdoorTakeEvenWhenOpenedPartwayThroughRainAndWindChanges() {
+        var forecast = new RaidEnvironment(RAID, 43200, 0, List.of(CALM,
+                new Keyframe(.413, 1, 0, .7), new Keyframe(.947, 0, 0, .3)));
+        var reference = WeatherRoute.render(forecast, 0, 2000, true);
+        var inside = new MapAmbience(forecast);
+        var yard = new MapAmbience(forecast);
+        for (int ms = 0; ms < 1600; ms += 20) {
+            inside.update(ms, 1, 1, 0, ms < 160 ? 0 : 1);
+            yard.update(ms, -1, 1, 0, .8);
+            var actual = inside.nextChunk();
+            var outside = yard.nextChunk();
+            int first = ms * RATE / 1000;
+            assertTrue(Arrays.equals(outside, 0, outside.length, reference, first, first + outside.length));
+            if (ms < 160) assertFalse(Arrays.equals(outside, actual));
+            if (ms >= 660) assertArrayEquals(outside, actual);
+        }
+    }
+
     @Test void deadlineCutsEvenAPartialBlockAndFadesTheFinalSample() {
         short[] last = WeatherRoute.render(DAY, 98_997, 1003, false);
         assertEquals(RATE * 1003 / 1000, last.length);

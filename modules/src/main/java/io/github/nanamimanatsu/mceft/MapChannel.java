@@ -12,6 +12,8 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 /** Optional map trial. A client cannot specify a location, spawn, clock or outcome. */
@@ -60,6 +62,54 @@ final class MapChannel {
         }
 
         @Override public Type<Layout> type() { return TYPE; }
+    }
+
+    /** A complete, ordered-by-revision sample. New subscribers never replay old door events. */
+    record Portals(UUID session, UUID subscription, UUID raid, int revision, Map<String, Integer> openness)
+            implements CustomPacketPayload {
+        static final Type<Portals> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Mceft.ID, "map_portals"));
+        static final StreamCodec<FriendlyByteBuf, Portals> CODEC = StreamCodec.of(Portals::encode, Portals::decode);
+
+        Portals {
+            if (revision < 1 || openness.isEmpty() || openness.size() > MapLayout.MAX_ZONES) {
+                throw new IllegalArgumentException("Invalid portal snapshot");
+            }
+            openness = Map.copyOf(openness);
+            openness.forEach((id, percent) -> {
+                if (id.isEmpty() || id.length() > 32 || percent < 0 || percent > 100) {
+                    throw new IllegalArgumentException("Invalid portal entry");
+                }
+            });
+        }
+
+        private static void encode(FriendlyByteBuf buf, Portals packet) {
+            buf.writeUUID(packet.session);
+            buf.writeUUID(packet.subscription);
+            buf.writeUUID(packet.raid);
+            buf.writeVarInt(packet.revision);
+            buf.writeVarInt(packet.openness.size());
+            packet.openness.forEach((id, percent) -> {
+                buf.writeUtf(id, 32);
+                buf.writeByte(percent);
+            });
+        }
+
+        private static Portals decode(FriendlyByteBuf buf) {
+            var session = buf.readUUID();
+            var subscription = buf.readUUID();
+            var raid = buf.readUUID();
+            int revision = buf.readVarInt(), count = buf.readVarInt();
+            if (count < 1 || count > MapLayout.MAX_ZONES) throw new IllegalArgumentException("Invalid portal count");
+            var entries = new HashMap<String, Integer>();
+            for (int i = 0; i < count; i++) {
+                if (entries.put(buf.readUtf(32), (int) buf.readUnsignedByte()) != null) {
+                    throw new IllegalArgumentException("Repeated portal");
+                }
+            }
+            return new Portals(session, subscription, raid, revision, entries);
+        }
+
+        @Override public Type<Portals> type() { return TYPE; }
     }
 
     record Point(int x, int y, int z) {

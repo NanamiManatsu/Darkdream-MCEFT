@@ -20,16 +20,22 @@ final class MapTrial {
     private static final class Visit {
         final Listener listener;
         Progress previous;
+        int sentRevision;
         Visit(Listener listener) { this.listener = listener; }
     }
 
     private final MapCourse course;
     private final MapChannel.Anchor anchor;
     private final MapLayout layout;
+    private final PortalSensors sensors;
+    private Map<String, Integer> openness = Map.of();
+    private long nextScanMs;
+    private int revision;
     private final Map<UUID, Visit> active = new HashMap<>();
 
     MapTrial(UUID raid, Feet first) {
         layout = null;
+        sensors = null;
         course = new MapCourse(raid, EnvironmentRounds.DURATION_MS);
         anchor = new MapChannel.Anchor(first.dimension, (int) Math.floor(first.x) - Gate.WEST.centerX(),
                 (int) Math.floor(first.y), (int) Math.floor(first.z));
@@ -39,6 +45,7 @@ final class MapTrial {
         this.layout = layout;
         course = new MapCourse(raid, EnvironmentRounds.DURATION_MS, RouteLayout.compile(layout));
         anchor = MapChannel.Anchor.absolute(layout);
+        sensors = layout.zones().stream().anyMatch(z -> z.from() != null) ? new PortalSensors(layout) : null;
     }
 
     MapLayout layout() { return layout; }
@@ -61,6 +68,25 @@ final class MapTrial {
     interface Players {
         Feet locate(Listener listener);
         void send(Listener listener, MapChannel.State state);
+        default Map<String, Integer> sample(Listener listener, PortalSensors sensors) { return Map.of(); }
+        default void send(Listener listener, MapChannel.Portals packet) {}
+    }
+
+    private void syncPortals(Visit visit, long elapsedMs, Players players) {
+        if (sensors == null) return;
+        if (elapsedMs >= nextScanMs) {
+            nextScanMs = elapsedMs + 250;
+            var sample = players.sample(visit.listener, sensors);
+            if (!sample.isEmpty() && !sample.equals(openness)) {
+                openness = Map.copyOf(sample);
+                revision++;
+            }
+        }
+        if (visit.sentRevision != revision) {
+            var listener = visit.listener;
+            players.send(listener, new MapChannel.Portals(listener.session(), listener.subscription(), raid(), revision, openness));
+            visit.sentRevision = revision;
+        }
     }
 
     void tick(long elapsedMs, Players players) {
@@ -77,6 +103,9 @@ final class MapTrial {
             }
             var progress = course.visit(listener.player(), feet.x - anchor.x(), feet.y - anchor.y(),
                     feet.z - anchor.z(), elapsedMs);
+            if (progress.phase() != MapCourse.Phase.EXTRACTED && progress.phase() != MapCourse.Phase.EXPIRED) {
+                syncPortals(visit, elapsedMs, players);
+            }
             // Evaluate position every tick, but only send phase changes and tenths of seconds.
             if (visit.previous != null && progress.phase() == visit.previous.phase()
                     && (progress.remainingMs() + 99) / 100 == (visit.previous.remainingMs() + 99) / 100) continue;
