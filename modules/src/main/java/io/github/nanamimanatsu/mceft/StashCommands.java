@@ -12,13 +12,20 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 @EventBusSubscriber(modid = Mceft.ID, value = Dist.CLIENT)
 public final class StashCommands {
     @SubscribeEvent
+    public static void mapHud(RenderGuiEvent.Post event) {
+        MapCommands.render(event.getGuiGraphics());
+    }
+
+    @SubscribeEvent
     public static void show(ClientTickEvent.Post event) {
         var mc = Minecraft.getInstance();
+        MapCommands.tick(mc);
         EnvironmentCommands.tick(mc);
         AudioPreviewCommands.tick(mc);
         if (mc.player != null && mc.screen == null && Mceft.INBOX.showing() && Mceft.INBOX.view() != null) {
@@ -29,6 +36,7 @@ public final class StashCommands {
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         AudioPreviewCommands.stop();
+        MapCommands.clear();
         Mceft.ENVIRONMENT.clear();
         Mceft.INBOX.clear();
     }
@@ -46,6 +54,7 @@ public final class StashCommands {
         event.getDispatcher().register(Commands.literal("mceft")
                 .then(AudioPreviewCommands.commands())
                 .then(EnvironmentCommands.commands())
+                .then(MapCommands.commands())
                 .then(Commands.argument("operation", StringArgumentType.greedyString()).executes(ctx -> {
                     String command = StringArgumentType.getString(ctx, "operation").trim();
                     if (command.length() > StashChannel.COMMAND_LIMIT) return 0;

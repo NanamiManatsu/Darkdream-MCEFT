@@ -18,11 +18,12 @@ import java.util.UUID;
 public final class WeatherRoute {
     static final int SECONDS = 16;
     private static final int RATE = ListeningRoute.RATE;
-    private static final int BLOCK = RATE / 100;
+    static final int BLOCK = RATE / 100;
     private static final UUID RAID = new UUID(0, 72);
     private static final RoomScene ROOMS = RoomScene.demo();
     private static final Profile OUTSIDE = new Profile(0, 0, 1, 1);
     private static final Profile CABIN = new Profile(0, 4, .20, .80);
+    private static final Profile UPSTAIRS = new Profile(4, 8, .20, .80);
 
     // Accelerated only for this demonstration: 20:45 to 22:45 in sixteen seconds.
     private static final RaidEnvironment FORECAST = new RaidEnvironment(RAID, 20 * 3600 + 45 * 60, 450,
@@ -42,26 +43,46 @@ public final class WeatherRoute {
         if (remainingMs == 0) return new short[0];
         int frames = (int) (Math.min(remainingMs, SECONDS * 1000L) * RATE / 1000);
         var first = timeline.at(elapsedMs / 1000.0);
-        var rooms = ROOMS.open();
-        var listener = new AmbientListener(first.raidId(), DaylightMix.DEFAULT);
-        var mixer = new HeadphoneMixer();
-        var sound = new Ambience();
+        var renderer = new Renderer(first.raidId(), frames);
         short[] samples = new short[frames];
         for (int start = 0; start < samples.length; start += BLOCK) {
             double t = (double) start / RATE;
             double x = stayOutside ? -1 : t - 4;
-            var room = rooms.update(x, 1.6, 0, start == 0 ? 0 : (double) BLOCK / RATE);
-            var profile = room.roomId().equals("cabin") ? CABIN : OUTSIDE;
             var weather = start == 0 ? first : timeline.at(first.elapsedSeconds() + t);
-            var levels = listener.update(weather, Season.TEMPERATE, room, profile, 1.6);
-            int end = Math.min(start + BLOCK, samples.length);
-            for (int i = start; i < end; i++) {
-                float world = sound.environment(levels, i);
-                float rain = sound.precipitation(levels);
-                samples[i] = ListeningRoute.encode(mixer.process(world, rain, 0, 0, 0), i, samples.length);
-            }
+            renderer.block(samples, start, weather, x, 1.6, 0);
         }
         return samples;
+    }
+
+    /** A continuous listener. The sample cursor and all filter memories span buffer boundaries. */
+    static final class Renderer {
+        private final RoomScene.Session rooms = ROOMS.open();
+        private final AmbientListener listener;
+        private final HeadphoneMixer mixer = new HeadphoneMixer();
+        private final Ambience sound = new Ambience();
+        private final int length;
+        private int frame;
+
+        Renderer(UUID raid, int length) {
+            listener = new AmbientListener(raid, DaylightMix.DEFAULT);
+            this.length = length;
+        }
+
+        void block(short[] samples, int start, RaidEnvironment.State weather, double x, double y, double z) {
+            var room = rooms.update(x, y, z, frame == 0 ? 0 : (double) BLOCK / RATE);
+            var profile = switch (room.roomId()) {
+                case "cabin" -> CABIN;
+                case "upstairs" -> UPSTAIRS;
+                default -> OUTSIDE;
+            };
+            var levels = listener.update(weather, Season.TEMPERATE, room, profile, y);
+            int end = Math.min(start + BLOCK, samples.length);
+            for (int i = start; i < end; i++, frame++) {
+                float world = sound.environment(levels, frame);
+                float rain = sound.precipitation(levels);
+                samples[i] = ListeningRoute.encode(mixer.process(world, rain, 0, 0, 0), frame, length);
+            }
+        }
     }
 
     // Non-musical test textures. Keep every noise stream running even while inaudible

@@ -1,6 +1,7 @@
 package io.github.nanamimanatsu.mceft.audio.output;
 
 import java.nio.IntBuffer;
+import java.util.function.Supplier;
 import org.lwjgl.openal.AL;
 import org.lwjgl.openal.ALC;
 import org.lwjgl.openal.ALCCapabilities;
@@ -19,7 +20,8 @@ public final class OpenAlOutput implements AudioOutput {
     private long context;
     private ALCapabilities capabilities;
     private int source;
-    private int buffer;
+    private final int[] buffers = new int[3];
+    private boolean streaming;
     private boolean paused;
     private boolean pending;
 
@@ -45,7 +47,7 @@ public final class OpenAlOutput implements AudioOutput {
             require(alcSetThreadContext(context) && alcGetThreadContext() == context,
                     "Cannot bind thread-local OpenAL context");
             capabilities = AL.createCapabilities(alc);
-            buffer = alGenBuffers();
+            alGenBuffers(buffers);
             source = alGenSources();
             alSourcef(source, AL_GAIN, 0f);
             checkError();
@@ -64,14 +66,42 @@ public final class OpenAlOutput implements AudioOutput {
         if (monoPcm.length == 0 || rate <= 0) throw new IllegalArgumentException("Invalid mono PCM");
         alSourceStop(source);
         alSourcei(source, AL_BUFFER, 0);
-        alBufferData(buffer, AL_FORMAT_MONO16, monoPcm, rate);
-        alSourcei(source, AL_BUFFER, buffer);
+        streaming = false;
+        alBufferData(buffers[0], AL_FORMAT_MONO16, monoPcm, rate);
+        alSourcei(source, AL_BUFFER, buffers[0]);
         checkError();
         pending = paused;
         if (!pending) {
             alSourcePlay(source);
             checkError();
         }
+    }
+
+    @Override public void stream(Supplier<short[]> next, int rate) {
+        checkContext();
+        if (paused) return;
+        if (!streaming || alGetSourcei(source, AL_SOURCE_STATE) == AL_STOPPED) {
+            // First start or underrun. Detach the old queue so no processed audio gets replayed.
+            alSourceStop(source);
+            alSourcei(source, AL_BUFFER, 0);
+            pending = false;
+            for (int buffer : buffers) enqueue(buffer, next.get(), rate);
+            alSourcePlay(source);
+            streaming = true;
+        } else {
+            int processed = alGetSourcei(source, AL_BUFFERS_PROCESSED);
+            for (int i = 0; i < processed; i++) {
+                int buffer = alSourceUnqueueBuffers(source);
+                enqueue(buffer, next.get(), rate);
+            }
+        }
+        checkError();
+    }
+
+    private void enqueue(int buffer, short[] pcm, int rate) {
+        if (pcm.length == 0 || rate <= 0) throw new IllegalArgumentException("Invalid mono PCM");
+        alBufferData(buffer, AL_FORMAT_MONO16, pcm, rate);
+        alSourceQueueBuffers(source, buffer);
     }
 
     @Override public boolean playing() {
@@ -125,7 +155,7 @@ public final class OpenAlOutput implements AudioOutput {
                         alSourceStop(source);
                         alDeleteSources(source);
                     }
-                    if (buffer != 0) alDeleteBuffers(buffer);
+                    if (buffers[0] != 0) alDeleteBuffers(buffers);
                     if (capabilities != null) checkError();
                 } finally {
                     AL.setCurrentThread(null);

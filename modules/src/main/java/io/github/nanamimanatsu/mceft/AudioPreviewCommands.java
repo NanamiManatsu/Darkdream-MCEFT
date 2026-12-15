@@ -3,6 +3,7 @@ package io.github.nanamimanatsu.mceft;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.logging.LogUtils;
 import io.github.nanamimanatsu.mceft.audio.ListeningRoute.Mode;
+import io.github.nanamimanatsu.mceft.audio.MapAmbience;
 import io.github.nanamimanatsu.mceft.audio.PreviewPlayer;
 import io.github.nanamimanatsu.mceft.audio.WeatherRoute;
 import io.github.nanamimanatsu.mceft.audio.output.OpenAlOutput;
@@ -20,6 +21,7 @@ final class AudioPreviewCommands {
     private static final PreviewPlayer PLAYER = new PreviewPlayer(OpenAlOutput::new);
     private static UUID session;
     private static boolean synced;
+    private static MapAmbience ambience;
     private static String device;
     private static SoundSource category;
 
@@ -62,7 +64,25 @@ final class AudioPreviewCommands {
                 device, volume(mc), mc.isPaused());
     }
 
+    static void follow(Minecraft mc, UUID token, EnvironmentInbox.Reading reading, MapChannel.Anchor anchor) {
+        prepare(mc, token, true, SoundSource.WEATHER);
+        ambience = new MapAmbience(reading.timeline());
+        position(mc, reading.elapsedMs(), anchor);
+        PLAYER.start(ambience, device, volume(mc), mc.isPaused());
+    }
+
+    static void position(Minecraft mc, long elapsedMs, MapChannel.Anchor anchor) {
+        if (ambience == null) return;
+        var player = mc.player;
+        ambience.update(elapsedMs, player.getX() - anchor.x(), player.getEyeY() - anchor.y(), player.getZ() - anchor.z());
+    }
+
+    static void stopMap() {
+        if (ambience != null) stop();
+    }
+
     private static void prepare(Minecraft mc, UUID token, boolean fromRound, SoundSource source) {
+        ambience = null;
         session = token;
         synced = fromRound;
         device = mc.options.soundDevice().get();
@@ -94,6 +114,7 @@ final class AudioPreviewCommands {
         PLAYER.update(volume(mc), mc.isPaused());
         if (!PLAYER.active()) {
             var failure = PLAYER.takeFailure();
+            ambience = null;
             session = null;
             synced = false;
             if (failure != null) {
@@ -105,6 +126,7 @@ final class AudioPreviewCommands {
 
     static void stop() {
         PLAYER.stop();
+        ambience = null;
         session = null;
         synced = false;
         device = null;

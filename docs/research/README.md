@@ -4,6 +4,8 @@
 
 **环境声对照**　[16 · 场次时钟、天气与听者环境声](16-environment-audio.md) · [木屋与室外对照试听](../../modules/README.md)
 
+**地图与个人撤离**　[17 · 出生组、个人撤离与房间边界](17-map-exits.md) · [路线测试](../../tests/README.md)
+
 记录可复核的观察、来源位置和待验证问题。区分参考工程的行为与本项目的设计建议。
 
 [08 · Fence 信誉从哪里来](08-fence-standing.md) · [多来源信誉与验收](../design/scav-profile.md)

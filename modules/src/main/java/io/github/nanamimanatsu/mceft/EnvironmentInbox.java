@@ -41,6 +41,7 @@ final class EnvironmentInbox {
 
     boolean current(UUID session) { return request != null && request.session().equals(session); }
     boolean active() { return request != null; }
+    boolean ended() { return active() && serverMs == EnvironmentRounds.DURATION_MS; }
     boolean expired(long nowMs) { return active() && nowMs - receivedMs >= TIMEOUT_MS; }
 
     boolean accept(UUID session, EnvironmentChannel.Sync sync, long nowMs) {
