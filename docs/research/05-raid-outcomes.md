@@ -30,6 +30,8 @@
 | R10 · `Models.Eft.Common/LocationBase.cs` 771，`database/locations/bigmap/base.json` 11354、`database/locations/laboratory/base.json` 6528，`Controllers/InsuranceController.cs` 430–449、458–480、488–510 | 两个地图样本的保险字段分别为开、关。发信前对特定禁回保地图有清空返还物品的分支。可确认地图会影响返还，无法证明对每张地图都在死亡当刻拦截 |
 | R11 · 客户端 315101、324780，`Services.InRaid/LocationLifecycleService.cs` 664–665、935–945，`Models.Eft.Match/EndLocalRaidRequestData.cs` 50–61 | 服务端接收已投保遗失物清单，保险入口在通用失败判断之前。客户端声明没有展示如何按结局筛选清单。无法单凭服务端分辨迷失时随身与提前丢弃的保单。维护者实测确认，迷失前已丢弃的投保物品仍可回保，迷失时仍随身的物品不回保 |
 
+**2026-12-15 维护者补充**　任务埋藏成功的投保装备不回保。该规则来自项目决定。以上样本不足以确定埋藏提交时机。按[结算设计](../design/raid-outcomes.md)对照普通丢弃、埋藏中断及已确认接收三种去向。
+
 **落地时优先验证**　把死亡与迷失、可回保与禁回保交叉成四组，分别核对仍随身、提前丢弃、丢后拾回、已被其他人带出的投保物品和箱内带勾物品。即使参考实现把失败归为一组，MCEFT 也必须记录具体原因，避免仅凭“失败”决定回保。
 
 ## 临时 SCAV 身份下的带勾与回保讨论
