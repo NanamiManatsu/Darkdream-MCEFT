@@ -5,13 +5,14 @@ import io.github.nanamimanatsu.mceft.audio.output.AudioOutput;
 import java.util.Objects;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * One worker per active burst, at most one requested clip. New commands supersede old
  * renders. Only the worker creates, uses and releases device resources.
  */
 public final class PreviewPlayer {
-    private record Request(ListeningRoute.Mode mode, String device) {}
+    private record Request(Supplier<short[]> samples, String device) {}
     private record Controls(float gain, boolean paused) {}
 
     private final Function<String, AudioOutput> open;
@@ -30,8 +31,13 @@ public final class PreviewPlayer {
         this.render = render;
     }
 
-    public synchronized void start(ListeningRoute.Mode mode, String device, float gain, boolean paused) {
-        var next = new Request(Objects.requireNonNull(mode), Objects.requireNonNull(device));
+    public void start(ListeningRoute.Mode mode, String device, float gain, boolean paused) {
+        Objects.requireNonNull(mode);
+        start(() -> render.apply(mode), device, gain, paused);
+    }
+
+    public synchronized void start(Supplier<short[]> samples, String device, float gain, boolean paused) {
+        var next = new Request(Objects.requireNonNull(samples), Objects.requireNonNull(device));
         update(gain, paused);
         failure = null;
         requested = next;
@@ -89,7 +95,7 @@ public final class PreviewPlayer {
     }
 
     private void play(Request clip) {
-        short[] samples = render.apply(clip.mode);
+        short[] samples = clip.samples.get();
         if (requested != clip) return;
         try (var output = open.apply(clip.device)) {
             if (requested != clip) return;

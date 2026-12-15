@@ -10,11 +10,12 @@ import io.github.nanamimanatsu.mceft.environment.RaidEnvironment;
 import io.github.nanamimanatsu.mceft.environment.RaidEnvironment.Keyframe;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.SplittableRandom;
 import java.util.UUID;
 
 /** Two listeners, one forecast. Only the walker's position differs between renders. */
-final class WeatherRoute {
+public final class WeatherRoute {
     static final int SECONDS = 16;
     private static final int RATE = ListeningRoute.RATE;
     private static final int BLOCK = RATE / 100;
@@ -31,18 +32,30 @@ final class WeatherRoute {
                     new Keyframe(12, .45, 0, .38), new Keyframe(14, 0, 0, .17)));
 
     static short[] render(boolean stayOutside) {
+        return render(FORECAST, 0, SECONDS * 1000L, stayOutside);
+    }
+
+    /** Start the walk now, with weather sampled at the server's elapsed time. An expired window is silent. */
+    public static short[] render(RaidEnvironment timeline, long elapsedMs, long remainingMs, boolean stayOutside) {
+        Objects.requireNonNull(timeline);
+        if (elapsedMs < 0 || remainingMs < 0) throw new IllegalArgumentException("Negative raid time");
+        if (remainingMs == 0) return new short[0];
+        int frames = (int) (Math.min(remainingMs, SECONDS * 1000L) * RATE / 1000);
+        var first = timeline.at(elapsedMs / 1000.0);
         var rooms = ROOMS.open();
-        var listener = new AmbientListener(RAID, DaylightMix.DEFAULT);
+        var listener = new AmbientListener(first.raidId(), DaylightMix.DEFAULT);
         var mixer = new HeadphoneMixer();
         var sound = new Ambience();
-        short[] samples = new short[SECONDS * RATE];
+        short[] samples = new short[frames];
         for (int start = 0; start < samples.length; start += BLOCK) {
             double t = (double) start / RATE;
             double x = stayOutside ? -1 : t - 4;
             var room = rooms.update(x, 1.6, 0, start == 0 ? 0 : (double) BLOCK / RATE);
             var profile = room.roomId().equals("cabin") ? CABIN : OUTSIDE;
-            var levels = listener.update(FORECAST.at(t), Season.TEMPERATE, room, profile, 1.6);
-            for (int i = start; i < start + BLOCK; i++) {
+            var weather = start == 0 ? first : timeline.at(first.elapsedSeconds() + t);
+            var levels = listener.update(weather, Season.TEMPERATE, room, profile, 1.6);
+            int end = Math.min(start + BLOCK, samples.length);
+            for (int i = start; i < end; i++) {
                 float world = sound.environment(levels, i);
                 float rain = sound.precipitation(levels);
                 samples[i] = ListeningRoute.encode(mixer.process(world, rain, 0, 0, 0), i, samples.length);

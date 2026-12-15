@@ -13,7 +13,7 @@
 | 用途 | 样本观察 | 定位 |
 | --- | --- | --- |
 | 游戏内时刻 | 对 Unix 秒数应用 7 倍速，再加 3 小时，按 24 小时取余。夜间判定的 PAST 分支再加 12 小时，固定昼夜地图另有分支 | `configs/weather.json` 2–4、TimeUtil 42–44、152–154、WeatherHelper 17–56 |
-| 天气预报 | 载入数据库后从当天午夜生成 24 小时预报，间隔为实际 15 或 30 分钟，权重分别为 1 和 2。按时间戳过滤过期项，局内接口可以对单张地图覆盖天气 | PostDbLoadService 81–82、RaidWeatherService 15–75、WeatherController 29–103、`configs/weather.json` 291–312 |
+| 天气预报 | 载入数据库后从服务端计算的整点生成 24 小时预报，间隔为实际 15 或 30 分钟，权重分别为 1 和 2。按时间戳过滤过期项，局内接口可以对单张地图覆盖天气 | TimeUtil 124–134、PostDbLoadService 81–82、RaidWeatherService 15–75、WeatherController 29–103、`configs/weather.json` 291–312 |
 | 已过战局时间 | 场次起点和天气时间戳可以单独定位。样本中的天色倍率只用于时刻换算。MCEFT 将倒计时、天气进度、音频渐变分别按实际经过秒数处理 | LocationLifecycleService 261–266、WeatherGenerator 112–120 |
 
 生成预报时，晴、雨、多云的初始权重通常为 55、6、39，冬季为 3、8、3。再次抽取前，上一种天气的权重减 1，最低为 0。权重会变化，不能直接当作固定出现概率。服务端的雨量等级和连续强度也是两个字段。见 WeatherGenerator 29–58、RainyPreset 22–35、`configs/weather.json` 136–143、291–312。当前只核实了内存预报，跨重启连续性待验证。
@@ -34,5 +34,30 @@
 - [场次模型](../../modules/src/main/java/io/github/nanamimanatsu/mceft/environment/RaidEnvironment.java)以场次编号、起始时刻、倍率和不可变天气序列为输入。首帧从零开始，按实际秒数线性插值，末帧后保持。加入时直接取当前值。跨午夜只回绕时刻，冻结天色仍可下雨。
 - [听者](../../modules/src/main/java/io/github/nanamimanatsu/mceft/audio/ambient/AmbientListener.java)拒绝其他场次或倒退的时间。重入时重建听者，当前值直接生效。渐变历史属于本地听者，同场不要求所有人的最终波形相同。
 - [对照路线](../../modules/src/main/java/io/github/nanamimanatsu/mceft/audio/WeatherRoute.java)用 450 倍速将 20:45 至 22:45 压缩到 16 秒，固定噪声种子和天气序列。木屋高 4 格，底部与顶部增益分别为 0.20、0.80，听者高 1.6 格时降水目标为 0.44。加速倍率、房间增益、风雨音色与线性插值均为本次对照选择。
-- 实际战局接入时需验证服务器校时、晚加入、重连、同地图并行场次、重启与天气覆盖。先由服务端给出同场基准，再按各玩家位置混音。当前命令只在本机重放固定场景，未实现联机时钟、随机预报、独立雪声或房间之间的声音传播。
+- [服务端场次测试](../../modules/README.md)与原有本地场景分开。前者由服务器确定起点和天气，后者可逐采样复测。还未实现正式参局、同地图并行场次、重启恢复、随机预报、独立雪声或房间之间的声音传播。
 - 待维护者决定哪些地图固定时刻或天气、并行场次是否共享同一天的预报。语音频道、耳机空间化和正式听感另列在[声音研究单 #68](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/68)。
+
+## 3.2 服务端对时与重入
+
+[开发单 #73](https://github.com/NanamiManatsu/Nightmare-MCEFT/issues/73) 复查了调用方和方法体，有三点影响接入。
+
+1. **预报起点有更正。** 之前根据方法名和注释写成了午夜。TimeUtil 124–134 实际取 UTC 小时和分钟，二者都非零时把小时减一，再构造分秒为零的时间并转为 Unix 秒。这里会涉及宿主时区。RaidWeatherService 14–34、60–76 使用进程内共享表。测试场次使用自己的开场时刻和固定序列，未套用这个整点算法。
+2. **天气覆盖和固定昼夜分开。** WeatherController 53–104 在预报副本中覆盖天气字段，保留原时间戳和阵风。LocationBase 1830–1842 对应的 `database/locations/icebreaker/base.json` 1914–1927 虽然标有 20:00，这条覆盖路径没有使用该时刻。WeatherHelper 40–56 的固定判夜又是独立分支。不能根据一个地图字段同时冻结两者。
+3. **对时来源与频率分开。** GameController 133–155、237–245 返回初始和心跳 UTC 秒。LocationLifecycleService 108–124、261–266 在开局时更新地图副本的时间。ProfileActivityService 14–35 记录内存状态。这些位置不能证明环境校时频率，也不能证明重启后自动恢复。
+
+### MCEFT 测试约定
+
+[服务端场次](../../modules/src/main/java/io/github/nanamimanatsu/mceft/environment/EnvironmentRounds.java)在首次主动加入时取一次 Unix 秒作为天色锚点，以单调毫秒计经过时间。整备会话只用于准入。服务端从连接取玩家身份，按玩家、当前会话和环境订阅匹配听者。断线取消订阅，不重置场次。结束后清理听者，下次加入生成新编号。
+
+[可选协议](../../modules/src/main/java/io/github/nanamimanatsu/mceft/EnvironmentChannel.java)初次发送场次编号、时刻锚点和天气序列。此后约每秒发送一次编号与已过毫秒。遇到延迟只发最新值。客户端用[本机单调时钟](../../modules/src/main/java/io/github/nanamimanatsu/mceft/EnvironmentInbox.java)在两次更新间估算，最多推算 1.5 秒。已展示的时间不倒退，5 秒未收到有效数据就退出环境测试。实际时差还包含传输延迟。30 分钟局长、1 秒校时、预测和超时上限都是联调参数。
+
+### 地图与入场验收
+
+| 状态 | 归属与验证 |
+| --- | --- |
+| 地图与房间 | 地图模板描述室内外选区、出生与撤离位置。运行期门窗、撤离点状态应按场次隔离。玩家所在房间与高度只影响自己的混音。当前仍用合成木屋路线，真实地图和出入口待接入 |
+| 晚加入与重连 | 两人分时加入，核对同一场次同一已过秒数的时刻与天气。断线后按新会话重新订阅。正式参局还需验证角色生存和归属，重连不重新走 SCAV 排队 |
+| 玩家 SCAV 测试窗口 | 沿用[40 分钟对照方案](06-scav-entry.md)。分别在 12 或 17 分钟前后、剩余 10 分钟前后各测 1 秒和临界值。整队空位、已有人预留、无人留场、SCAV 新开局与短局空窗口分别验证。按实际开局时间判定，420 秒生还条件和天色倍率均不改变入场窗口 |
+| 截止时刻 | 环境订阅到期不再续播。正式结算先按[撤离完成时间](../design/raid-outcomes.md)判断，恰好在截止时完成仍可成功。本轮没有触发任何结算 |
+
+实际部署仍要确定地图的固定时刻和天气、并行局是否共享预报、玩家 SCAV 开放与截止时间。测试订阅只验证网络与时钟，不能据此认定匹配、地图编辑或角色恢复已完成。
