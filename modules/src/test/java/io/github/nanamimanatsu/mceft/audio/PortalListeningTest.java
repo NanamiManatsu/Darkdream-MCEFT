@@ -8,22 +8,12 @@ import io.github.nanamimanatsu.mceft.environment.RaidEnvironment;
 import io.github.nanamimanatsu.mceft.environment.RouteLayout;
 import org.junit.jupiter.api.Test;
 
-import javax.sound.sampled.AudioFileFormat;
-import javax.sound.sampled.AudioFormat;
-import javax.sound.sampled.AudioInputStream;
-import javax.sound.sampled.AudioSystem;
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static io.github.nanamimanatsu.mceft.audio.ListeningRoute.RATE;
 import static io.github.nanamimanatsu.mceft.environment.MapLayout.Kind.*;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A fixed listener and steady storm isolate the path changes from movement and weather. */
@@ -40,17 +30,18 @@ class PortalListeningTest {
             new Zone(DOOR, "front", new Box(0, 0, -1, 1, 3, 1), "court", "hall", false, 0),
             new Zone(WINDOW, "light", new Box(4, 1, -3, 6, 3, -2), "hall", "court", false, 0)));
 
-    @Test void fixedRainTracksDoorAndWindowThenReturnsToBaseline() throws IOException {
+    @Test void fixedRainTracksDoorAndWindowThenReturnsToBaseline() {
         var paths = new OutdoorPaths(HOUSE);
         var weather = new RaidEnvironment(new UUID(0, 79), 43200, 0,
                 List.of(new RaidEnvironment.Keyframe(0, .95, 0, .3)));
         var scene = RouteLayout.compile(HOUSE).scene();
-        var live = new MapAmbience(weather, scene);
-        var closed = new MapAmbience(weather, scene);
+        var clips = SoundBank.of(Map.of(
+                "weather/downpour", new float[]{.5f}, "weather/indoor_downpour", new float[]{.25f}));
+        var live = new MapAmbience(weather, scene, clips);
+        var closed = new MapAmbience(weather, scene, clips);
         double baseline = paths.exposure("hall", 2.46, 1.62, .5, Map.of());
         int[] windows = {0, 0, 0, 50, 100, 0};
         long[] energy = new long[windows.length];
-        var pcm = ByteBuffer.allocate(windows.length * 2 * RATE * Short.BYTES).order(ByteOrder.LITTLE_ENDIAN);
         for (int section = 0; section < windows.length; section++) {
             var state = Map.of("front", section == 1 ? 100 : 0, "light", windows[section]);
             double weight = paths.exposure("hall", 2.46, 1.62, .5, state);
@@ -60,29 +51,12 @@ class PortalListeningTest {
                 closed.update(now, 2.46, 1.62, .5, baseline);
                 var output = live.nextChunk();
                 var reference = closed.nextChunk();
-                if (ms >= 500 && weight == baseline) org.junit.jupiter.api.Assertions.assertArrayEquals(reference, output);
-                for (short sample : output) {
-                    pcm.putShort(sample);
-                    if (ms >= 500) energy[section] += (long) sample * sample;
-                }
+                if (ms < 500) continue;
+                if (weight == baseline) assertArrayEquals(reference, output);
+                for (short sample : output) energy[section] += (long) sample * sample;
             }
         }
         assertTrue(energy[1] > energy[0] && energy[1] > energy[2]);
         assertTrue(energy[2] < energy[3] && energy[3] < energy[4] && energy[4] > energy[5]);
-        if (Boolean.parseBoolean(System.getenv("MCEFT_EXPORT_PORTALS"))) export(pcm);
-    }
-
-    private static void export(ByteBuffer pcm) throws IOException {
-        int frames = pcm.position() / Short.BYTES;
-        int tail = RATE / 20;
-        for (int i = 0; i < tail; i++) {
-            int index = (frames - 1 - i) * Short.BYTES;
-            pcm.putShort(index, (short) (pcm.getShort(index) * i / tail));
-        }
-        var file = Files.createDirectories(Path.of("build/reports/audio-preview")).resolve("portals.wav");
-        var format = new AudioFormat(RATE, 16, 1, true, false);
-        try (var input = new AudioInputStream(new ByteArrayInputStream(pcm.array()), format, frames)) {
-            AudioSystem.write(input, AudioFileFormat.Type.WAVE, file.toFile());
-        }
     }
 }

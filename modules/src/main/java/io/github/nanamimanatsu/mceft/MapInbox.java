@@ -4,6 +4,7 @@ import io.github.nanamimanatsu.mceft.audio.room.OutdoorPaths;
 import io.github.nanamimanatsu.mceft.environment.MapLayout;
 import io.github.nanamimanatsu.mceft.environment.RouteLayout;
 
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -22,6 +23,10 @@ final class MapInbox {
     private Map<String, Integer> openness = Map.of();
     private final Set<String> fixed = new HashSet<>();
     private int revision;
+    private UUID stepOwner;
+    private long lastSequence;
+    private final ArrayDeque<StepChannel> steps = new ArrayDeque<>();
+    private StepChannel latestSelf;
 
     void begin(UUID subscription) { begin(subscription, ""); }
 
@@ -34,8 +39,16 @@ final class MapInbox {
         openness = Map.of();
         fixed.clear();
         revision = 0;
+        clearSteps();
         this.subscription = subscription;
         state = null;
+    }
+
+    private void clearSteps() {
+        stepOwner = null;
+        lastSequence = 0;
+        steps.clear();
+        latestSelf = null;
     }
 
     boolean accept(UUID session, EnvironmentInbox.Reading reading, MapChannel.Layout packet) {
@@ -81,7 +94,8 @@ final class MapInbox {
                 || !reading.subscription().equals(subscription) || !reading.weather().raidId().equals(packet.raid())) {
             return false;
         }
-        if (state != null && (state.ended() || packet.elapsedMs() <= state.elapsedMs()
+        if (state != null && (state.ended() || !state.session().equals(packet.session())
+                || !state.raid().equals(packet.raid()) || packet.elapsedMs() <= state.elapsedMs()
                 || packet.anchor() != null && !packet.anchor().equals(state.anchor()))) return false;
         if (layoutRaid != null && !layoutRaid.equals(packet.raid())) return false;
         if (packet.anchor() != null) {
@@ -90,7 +104,38 @@ final class MapInbox {
             if (progress.remainingMs() > 0 && progress.remainingMs() > layout.gate(progress.exit()).holdMs()) return false;
         }
         state = packet;
+        if (state.ended()) clearSteps();
         return true;
+    }
+
+    void bindSteps(UUID player) {
+        if (state != null && !state.ended()) stepOwner = player;
+    }
+    boolean ownsSteps(UUID player) { return player.equals(stepOwner) && state != null && !state.ended(); }
+
+    boolean accept(UUID session, EnvironmentInbox.Reading reading, StepChannel packet) {
+        if (reading == null || state == null || state.ended() || stepOwner == null
+                || !packet.session().equals(session) || !packet.session().equals(state.session())
+                || !packet.subscription().equals(subscription)
+                || !reading.subscription().equals(subscription) || !packet.raid().equals(state.raid())
+                || !packet.raid().equals(reading.weather().raidId()) || packet.sequence() <= lastSequence
+                || packet.elapsedMs() > reading.elapsedMs() + 1500) return false;
+        lastSequence = packet.sequence();
+        if (reading.elapsedMs() - packet.elapsedMs() > 350) return false;
+        if (packet.own()) latestSelf = packet;
+        if (steps.size() == 32) steps.removeFirst();
+        steps.addLast(packet);
+        return true;
+    }
+
+    StepChannel latestSelf() { return latestSelf; }
+
+    StepChannel pollStep(long now) {
+        StepChannel step;
+        while ((step = steps.pollFirst()) != null) {
+            if (now - step.elapsedMs() <= 350) return step;
+        }
+        return null;
     }
 
     UUID subscription() { return subscription; }

@@ -1,12 +1,15 @@
 package io.github.nanamimanatsu.mceft.audio;
 
 import io.github.nanamimanatsu.mceft.audio.room.RoomScene;
+import io.github.nanamimanatsu.mceft.audio.step.Gait;
+import io.github.nanamimanatsu.mceft.audio.step.Surface;
 import io.github.nanamimanatsu.mceft.environment.RaidEnvironment;
 import io.github.nanamimanatsu.mceft.environment.RaidEnvironment.Keyframe;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static io.github.nanamimanatsu.mceft.audio.ListeningRoute.RATE;
@@ -17,10 +20,52 @@ class MapAmbienceTest {
     private static final RaidEnvironment RAIN = new RaidEnvironment(RAID, 43200, 0,
             List.of(new Keyframe(0, .95, 0, .3)));
 
+    private static final SoundBank CLIPS = SoundBank.of(Map.of(
+            "weather/downpour", new float[]{.5f}, "weather/indoor_downpour", new float[]{.25f}));
+
+    private static MapAmbience rain() {
+        return new MapAmbience(RAIN, RoomScene.demo(), CLIPS);
+    }
+
+    @Test void noBankOrMissingIndoorLayerStaysSilentUntilAnOutdoorRouteOpens() {
+        var empty = new MapAmbience(RAIN);
+        empty.update(0, -1, 1, 0);
+        assertEquals(0, energy(empty.nextChunk()));
+        var outdoorOnly = SoundBank.of(Map.of("weather/downpour", new float[]{.5f}));
+        var stream = new MapAmbience(RAIN, RoomScene.demo(), outdoorOnly);
+        stream.update(0, 1, 1, 0, 0);
+        assertEquals(0, energy(stream.nextChunk()));
+        stream.update(20, 1, 1, 0, .5);
+        assertTrue(energy(stream.nextChunk()) > 0);
+        stream.gains(0, 1);
+        assertEquals(0, energy(stream.nextChunk()));
+        stream.gains(1, 0);
+        assertTrue(energy(stream.nextChunk()) > 0);
+    }
+
+    @Test void sameBankFeedsWeatherLoopsAndIndependentOneShotContacts() {
+        var bank = SoundBank.of(Map.of(
+                "weather/downpour", new float[]{.5f}, "steps/wood/walk", new float[]{.25f, -.5f}));
+        var stream = new MapAmbience(RAIN, RoomScene.demo(), bank);
+        stream.update(0, -1, 1, 0);
+        stream.gains(0, .5f);
+        assertEquals(0, energy(stream.nextChunk()));
+        stream.step(Surface.WOOD, Gait.WALK, 1, 1, true);
+        var hit = stream.nextChunk();
+        assertEquals(4096, hit[0]);
+        assertEquals(-8192, hit[1]);
+        assertEquals(0, hit[2]);
+        assertEquals(0, energy(stream.nextChunk()));
+        stream.gains(1, 0);
+        stream.step(Surface.WOOD, Gait.WALK, 2, 1, true);
+        var weather = stream.nextChunk();
+        assertTrue(weather[1] > 0);
+    }
+
     @Test void chunksMatchTheUninterruptedOutdoorTakeAcrossEveryBufferBoundary() {
-        var stream = new MapAmbience(RAIN);
-        var reference = WeatherRoute.render(RAIN, 0, 2000, true);
-        // One second, including gust changes and the full initial fade.
+        var stream = rain();
+        var reference = WeatherRoute.render(RAIN, 0, 2000, true, CLIPS);
+        // One second, including the full initial fade.
         for (int ms = 0; ms < 1000; ms += 20) {
             stream.update(ms, -1, 1.6, 0);
             var next = stream.nextChunk();
@@ -31,8 +76,8 @@ class MapAmbienceTest {
     }
 
     @Test void crossingRoomsChangesOnlyTheVisitorAndLeavingRestoresTheOutdoorMix() {
-        var yard = new MapAmbience(RAIN);
-        var walker = new MapAmbience(RAIN);
+        var yard = rain();
+        var walker = rain();
         long indoors = 0, outdoors = 0;
         for (int ms = 0; ms < 4000; ms += 20) {
             boolean visiting = ms >= 500 && ms < 2500;
@@ -51,8 +96,8 @@ class MapAmbienceTest {
 
     @Test void aCustomRoomAtWorldHeightUsesTheSameRelativeRainProfile() {
         var room = new RoomScene.Room("hall", true, List.of(new RoomScene.Box(38, 70, 60, 43, 74, 63)));
-        var map = new MapAmbience(RAIN, new RoomScene(List.of(room), List.of()));
-        var demo = new MapAmbience(RAIN);
+        var map = new MapAmbience(RAIN, new RoomScene(List.of(room), List.of()), CLIPS);
+        var demo = rain();
         for (int ms = 0; ms < 1000; ms += 20) {
             map.update(ms, 39, 71, 61);
             demo.update(ms, 1, 1, 0);
@@ -61,9 +106,9 @@ class MapAmbienceTest {
     }
 
     @Test void upstairsHeightUsesItsOwnFloorAndTheSameRoomProfile() {
-        var low = new MapAmbience(RAIN);
-        var high = new MapAmbience(RAIN);
-        var upperFloor = new MapAmbience(RAIN);
+        var low = rain();
+        var high = rain();
+        var upperFloor = rain();
         long lowEnergy = 0, highEnergy = 0;
         for (int ms = 0; ms < 500; ms += 20) {
             low.update(ms, 1, 1, 0);
@@ -78,10 +123,10 @@ class MapAmbienceTest {
     }
 
     @Test void reversingMidFadeMovesFromTheAudibleMixAndSettlesOnTheSameClosedRoute() {
-        var closed = new MapAmbience(RAIN);
-        var moving = new MapAmbience(RAIN);
-        var outside = new MapAmbience(RAIN);
-        var reference = new MapAmbience(RAIN);
+        var closed = rain();
+        var moving = rain();
+        var outside = rain();
+        var reference = rain();
         double error = 0;
         for (int ms = 0; ms < 1100; ms += 20) {
             double target = ms >= 200 && ms < 400 ? .8 : .02;
@@ -109,10 +154,10 @@ class MapAmbienceTest {
     }
 
     @Test void openRouteRetainsTheLocalHeightDifferenceAndDoesNotAffectOtherListeners() {
-        var low = new MapAmbience(RAIN);
-        var high = new MapAmbience(RAIN);
-        var sealed = new MapAmbience(RAIN);
-        var outside = new MapAmbience(RAIN);
+        var low = rain();
+        var high = rain();
+        var sealed = rain();
+        var outside = rain();
         long lowEnergy = 0, highEnergy = 0, sealedEnergy = 0, outsideEnergy = 0;
         for (int ms = 0; ms < 1000; ms += 20) {
             low.update(ms, 1, 1, 0, .5);
@@ -129,8 +174,8 @@ class MapAmbienceTest {
     }
 
     @Test void invalidOrStaleExposureCannotReplaceTheCurrentEyePositionOrRoute() {
-        var live = new MapAmbience(RAIN);
-        var stable = new MapAmbience(RAIN);
+        var live = rain();
+        var stable = rain();
         live.update(1000, 1, 1, 0, .7);
         stable.update(1000, 1, 1, 0, .7);
         live.update(999, -1, 1, 0, 0);
@@ -143,13 +188,13 @@ class MapAmbienceTest {
     @Test void firstUpdateUsesCurrentTimeAndLateOrInvalidPositionsCannotRewindIt() {
         var timeline = new RaidEnvironment(RAID, 43200, 0, List.of(
                 new Keyframe(0, 0, 0, .3), new Keyframe(30, .95, 0, .3)));
-        var live = new MapAmbience(timeline);
+        var live = new MapAmbience(timeline, RoomScene.demo(), CLIPS);
         assertEquals(0, energy(live.nextChunk()));
         live.update(30_000, -1, 1.6, 0);
         live.update(1000, 2, 1.6, 0);
         assertThrows(IllegalArgumentException.class, () -> live.update(30_001, Double.NaN, 1.6, 0));
         assertThrows(IllegalArgumentException.class, () -> live.update(-1, 0, 1.6, 0));
-        var current = new MapAmbience(RAIN);
+        var current = rain();
         current.update(30_000, -1, 1.6, 0);
         assertArrayEquals(current.nextChunk(), live.nextChunk());
     }

@@ -3,6 +3,8 @@ package io.github.nanamimanatsu.mceft;
 import io.github.nanamimanatsu.mceft.MapChannel.Anchor;
 import io.github.nanamimanatsu.mceft.MapChannel.Start;
 import io.github.nanamimanatsu.mceft.MapChannel.State;
+import io.github.nanamimanatsu.mceft.audio.step.Gait;
+import io.github.nanamimanatsu.mceft.audio.step.Surface;
 import io.github.nanamimanatsu.mceft.environment.EnvironmentRounds;
 import io.github.nanamimanatsu.mceft.environment.MapCourse.Progress;
 import io.github.nanamimanatsu.mceft.environment.RaidEnvironment;
@@ -19,6 +21,7 @@ import static io.github.nanamimanatsu.mceft.environment.MapCourse.Phase.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MapInboxTest {
+    private final UUID player = UUID.randomUUID();
     private final UUID session = UUID.randomUUID();
     private final UUID subscription = UUID.randomUUID();
     private final UUID raid = UUID.randomUUID();
@@ -30,6 +33,108 @@ class MapInboxTest {
 
     private State snapshot(long elapsed, Progress progress) {
         return new State(session, subscription, raid, elapsed, progress == null ? null : anchor, progress);
+    }
+
+    private StepChannel step(long elapsed, long sequence, boolean own) {
+        return new StepChannel(session, subscription, raid, elapsed, sequence, Surface.WOOD, Gait.WALK, own ? 1 : .4f, own);
+    }
+
+    private void startSteps() {
+        inbox.begin(subscription);
+        assertTrue(inbox.accept(session, sample, snapshot(500, new Progress(TRAVELLING, WEST, 0))));
+        inbox.bindSteps(player);
+    }
+
+    @Test void stepsRequireTheBoundVisitAndMatchingWeatherBeforeConsumingASequence() {
+        var packet = step(1200, 1, true);
+        var progress = new Progress(TRAVELLING, WEST, 0);
+        inbox.begin(subscription);
+        assertFalse(inbox.accept(session, sample, packet));
+        assertTrue(inbox.accept(session, sample, snapshot(500, progress)));
+        assertFalse(inbox.accept(session, sample, packet));
+        inbox.bindSteps(player);
+        assertTrue(inbox.ownsSteps(player));
+        assertFalse(inbox.ownsSteps(UUID.randomUUID()));
+        assertFalse(inbox.accept(session, null, packet));
+        var otherSession = UUID.randomUUID();
+        assertFalse(inbox.accept(otherSession, sample, packet));
+        assertFalse(inbox.accept(otherSession, sample,
+                new StepChannel(otherSession, subscription, raid, 1200, 2, Surface.WOOD, Gait.RUN, 1, true)));
+        assertFalse(inbox.accept(otherSession, sample, new State(otherSession, subscription, raid, 600, anchor, progress)));
+        assertFalse(inbox.accept(session, new EnvironmentInbox.Reading(UUID.randomUUID(), timeline, 1234), packet));
+        var otherRaid = UUID.randomUUID();
+        var otherClock = new EnvironmentInbox.Reading(subscription, RaidEnvironment.fromUnix(otherRaid, 10, false,
+                List.of(new RaidEnvironment.Keyframe(0, .8, 0, .1))), 1234);
+        assertFalse(inbox.accept(session, otherClock, packet));
+        assertFalse(inbox.accept(session, otherClock,
+                new StepChannel(session, subscription, otherRaid, 1200, 2, Surface.WOOD, Gait.RUN, 1, true)));
+        assertFalse(inbox.accept(session, otherClock, new State(session, subscription, otherRaid, 600, anchor, progress)));
+        assertTrue(inbox.accept(session, sample, packet));
+        assertEquals(packet, inbox.pollStep(1234));
+        assertNull(inbox.pollStep(1234));
+    }
+
+    @Test void sameTickContactsStayOrderedAndOnlyOwnContactsChangeTheStatus() {
+        startSteps();
+        var own = step(1200, 2, true);
+        var other = step(1200, 3, false);
+        assertTrue(inbox.accept(session, sample, own));
+        assertTrue(inbox.accept(session, sample, other));
+        assertFalse(inbox.accept(session, sample, other));
+        assertFalse(inbox.accept(session, sample, step(1210, 1, true)));
+        assertEquals(own, inbox.pollStep(1234));
+        assertEquals(other, inbox.pollStep(1234));
+        assertNull(inbox.pollStep(1234));
+        assertEquals(own, inbox.latestSelf());
+    }
+
+    @Test void ageLimitAppliesAtBothReceiptAndPlaybackAndFutureClockSkewIsBounded() {
+        startSteps();
+        long now = sample.elapsedMs();
+        assertFalse(inbox.accept(session, sample, step(now + 1501, 99, true)));
+        assertFalse(inbox.accept(session, sample, step(now - 351, 1, true)));
+        assertNull(inbox.latestSelf());
+        assertTrue(inbox.accept(session, sample, step(now - 350, 2, false)));
+        var fresh = step(now, 3, false);
+        assertTrue(inbox.accept(session, sample, fresh));
+        assertEquals(fresh, inbox.pollStep(now + 350));
+        assertNull(inbox.pollStep(now + 350));
+        assertTrue(inbox.accept(session, sample, step(now + 1500, 4, false)));
+    }
+
+    @Test void queueKeepsTheLatestThirtyTwoAndNewMapStartsWithFreshOwnershipAndSequence() {
+        startSteps();
+        for (int i = 1; i <= 35; i++) assertTrue(inbox.accept(session, sample, step(1200, i, i == 35)));
+        for (int i = 4; i < 35; i++) assertEquals(step(1200, i, false), inbox.pollStep(1234));
+        assertEquals(step(1200, 35, true), inbox.latestSelf());
+        var next = UUID.randomUUID();
+        var nextClock = new EnvironmentInbox.Reading(next, timeline, 1234);
+        inbox.begin(next);
+        assertNull(inbox.pollStep(1234));
+        assertNull(inbox.latestSelf());
+        var nextAnchor = new Anchor(anchor.dimension(), 90, 70, -10);
+        assertTrue(inbox.accept(session, nextClock,
+                new State(session, next, raid, 1234, nextAnchor, new Progress(TRAVELLING, EAST, 0))));
+        assertFalse(inbox.ownsSteps(player));
+        inbox.bindSteps(player);
+        assertFalse(inbox.accept(session, nextClock, step(1200, 36, false)));
+        var nextStep = new StepChannel(session, next, raid, 1234, 1, Surface.METAL, Gait.RUN, 1, true);
+        assertTrue(inbox.accept(session, nextClock, nextStep));
+        assertEquals(nextStep, inbox.pollStep(1234));
+    }
+
+    @Test void terminalUpdatesClearBufferedContactsBeforeTheNextClientTick() {
+        for (State end : List.of(snapshot(1300, null), snapshot(1300, new Progress(EXTRACTED, WEST, 0)),
+                snapshot(EnvironmentRounds.DURATION_MS, new Progress(EXPIRED, WEST, 0)))) {
+            startSteps();
+            assertTrue(inbox.accept(session, sample, step(1200, 1, true)));
+            assertTrue(inbox.accept(session, sample, end));
+            inbox.bindSteps(player);
+            assertFalse(inbox.ownsSteps(player));
+            assertNull(inbox.latestSelf());
+            assertNull(inbox.pollStep(1300));
+            assertFalse(inbox.accept(session, sample, step(1234, 2, false)));
+        }
     }
 
     @Test void onlySessionAndSubscriptionGoUpstream() {

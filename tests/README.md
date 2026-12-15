@@ -105,11 +105,11 @@ Set-Location modules
 
 ## 战局声音原型
 
-使用 JDK 21。先在仓库根目录构建类文件，再执行[离线导出](audio/ExportListeningRoute.java)。输出到 `modules/build/reports/audio-preview/`。装备组 normal、clear、warm、switch 各 8 秒，环境组 weather、outdoor 各 16 秒。均为 48 kHz、16 位、单声道 WAV。每组使用相同的合成输入，便于在同一时刻比较。重复导出覆盖该目录下同名文件。
+使用 JDK 21。先在仓库根目录构建类文件，再执行[离线导出](audio/ExportListeningRoute.java)。输出到 `modules/build/reports/audio-preview/recordings/`。装备组 normal、clear、warm、switch 各 8 秒，环境组 weather、outdoor 各 16 秒。均为 48 kHz、16 位、单声道 WAV。每组使用相同的本地录音，便于在同一时刻比较。这里的独立 JDK 命令使用 PCM16 WAV，Vorbis 需要另备 LWJGL STB 和本机库。缺失或完全静音的模式跳过，以此次输出的文件名为准。重复导出覆盖同名文件。
 
 ```powershell
 & .\modules\gradlew.bat -p modules classes
-& (Join-Path $env:JAVA_HOME 'bin/java.exe') -cp modules/build/classes/java/main tests/audio/ExportListeningRoute.java
+& (Join-Path $env:JAVA_HOME 'bin/java.exe') -cp modules/build/classes/java/main tests/audio/ExportListeningRoute.java dev-assets/audio/active
 ```
 
 默认测试不要求声卡。额外的 OpenAL 测试需要本机输出设备，只提交全零采样。在单独的 PowerShell 会话启用以下环境变量，并强制复跑测试以免沿用旧报告。
@@ -132,7 +132,7 @@ $env:MCEFT_TEST_OPENAL = 'true'
 | 降水、风和昼夜边界 | 核对[时间换算和分档](../docs/research/16-environment-audio.md)。比较两位听者的高度、室内外切换与渐变中途折返 |
 | 环境试听期间重载资源 | 旧试听停止，会话保留。重新发起试听能播放，退出后原版上下文仍可用 |
 
-本机开发服已核对会话拦截、装备与环境试听、停止、离场及原版上下文保持。播放中重载资源包后旧试听停止，原会话仍可发起新试听。设备拔插、主观听感和远端听者尚未实机验收。音频测试素材为程序合成的环境声、接触声与气流声，无需外部录音。
+本机开发服已核对会话拦截、装备与环境试听、停止、离场及原版上下文保持。播放中重载资源包后旧试听停止，原会话仍可发起新试听。设备拔插、主观听感和远端听者尚未实机验收。试听必须提供本地采样。解析和混音单测使用数值向量，不运行声音生成器。
 
 ## 场次天气校时
 
@@ -195,13 +195,25 @@ OpenAL 设备测试沿用 `MCEFT_TEST_OPENAL`。流式播放使用 3 个各 20 �
 
 这些数字仅适用于本次临时木屋和眼位。单客户端从门外步行入屋，临时服务端测试代码改变真实门和玻璃方块状态，客户端核对状态同步、固定位置的权重、重新订阅、停止恢复及退出清理。没有使用真人双端联机或正式整合包。这次没有模拟鼠标操作门和拆窗。跨区块冻结、过大选区、两人订阅、延迟包、多跳与并行路径另由自动化测试覆盖。
 
-### 离线试听
+### 门窗数值对照
 
-在 `modules` 下用 JDK 21 执行以下命令。通过测试时生成 `build/reports/audio-preview/portals.wav`，单声道、48 kHz、16 位。测试类和音频均不打入模组。
+在 `modules` 下用 JDK 21 执行以下命令。只比较采样，不写出音频文件。
 
 ```powershell
-$env:MCEFT_EXPORT_PORTALS = 'true'
 .\gradlew.bat test --tests "*PortalListeningTest" --rerun
 ```
 
 [对照测试](../modules/src/test/java/io/github/nanamimanatsu/mceft/audio/PortalListeningTest.java)固定听者和风雨。每段 2 秒，顺序是全关、前门开、前门关、半窗破损、全窗破损、补回。前 0.5 秒用于过渡。将恢复后的波形逐样本与同一时刻始终关闭的对照比较。试听仅包含风雨底声，不含门响和玻璃碎裂音效。详见[预研 18](../docs/research/18-room-portals.md)。
+
+## 实际脚步与本地采样
+
+用同版开发服和一个客户端，先核对[声音库](../modules/README.md#本地音效和私用构建)与[接触面标注](../modules/map-editor.md#标注接触面)。执行 `/mceft enter` 和 `/mceft map join depot`。用 `/mceft audio status` 核对采样数，`/mceft map status` 查看最近落脚。
+
+| 检查 | 预期 |
+| --- | --- |
+| 常规包、私用包、无素材、损坏单项 | 常规包中无声音文件。私用包读 active，跳过 reserve。无库时提示并保持静音。坏文件在日志可定位，不影响其他录音 |
+| 从石面走到木板、标注沥青和金属 | 接触面跟随实际踩到的位置。悬空不发步声，顶墙不重复触发，跳落只触发一次落地 |
+| 蹲行、冲刺后停下、转身、先转步行再停下 | 对应 crouch、run、stop、turn。转步行后不再触发急停 |
+| `/mceft map step wood walk` 和 `/mceft map gain wood 0` | 该地表本机静音，改回 100 恢复。缺文件时显示缺失的键，不用其他音替代 |
+| 分别关闭玩家与天气音量 | 两组互不影响。F3+T 后停止旧输出，重新 listen 能用新库。退出地图后恢复原版脚步 |
+| 两名听者分处门内和门外，随后改订另一场 | 对比同室与关门衰减，检查离开、旧包和旁人隔离。双听者模型与双客户端实机分开验收 |

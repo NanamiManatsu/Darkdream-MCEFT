@@ -1,8 +1,12 @@
 package io.github.nanamimanatsu.mceft;
 
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.github.nanamimanatsu.mceft.audio.room.RoomScene;
+import io.github.nanamimanatsu.mceft.audio.step.Gait;
+import io.github.nanamimanatsu.mceft.audio.step.StepMixer;
+import io.github.nanamimanatsu.mceft.audio.step.Surface;
 import io.github.nanamimanatsu.mceft.environment.MapCourse.Gate;
 import io.github.nanamimanatsu.mceft.environment.MapCourse.Phase;
 import io.github.nanamimanatsu.mceft.environment.MapLayout;
@@ -14,11 +18,13 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
 
+import java.util.EnumMap;
 import java.util.Locale;
 
 /** A walking test on existing terrain. Only the server decides which gate and how much time remains. */
 final class MapCommands {
     private static final MapInbox MAP = Mceft.MAP;
+    private static final EnumMap<Surface, Integer> GAINS = new EnumMap<>(Surface.class);
     private static RoomScene.Session rooms;
     private static String location;
     private static double exposure;
@@ -29,7 +35,8 @@ final class MapCommands {
 
     static LiteralArgumentBuilder<CommandSourceStack> commands() {
         var root = Commands.literal("map").executes(ctx -> {
-            ctx.getSource().sendSuccess(() -> Component.literal("/mceft map join [地图名] | status | listen | leave"), false);
+            ctx.getSource().sendSuccess(() -> Component.literal(
+                    "/mceft map join [地图名] | status | listen | leave | step <地表> [步态] | gain <地表> <0-100>"), false);
             return 1;
         });
         root.then(Commands.literal("join").executes(ctx -> run(ctx.getSource(), "join", ""))
@@ -38,7 +45,45 @@ final class MapCommands {
         for (String operation : new String[]{"status", "listen", "leave"}) {
             root.then(Commands.literal(operation).executes(ctx -> run(ctx.getSource(), operation, "")));
         }
-        return root;
+        var test = Commands.literal("step");
+        var gain = Commands.literal("gain");
+        for (var surface : Surface.values()) {
+            var sound = Commands.literal(surface.key()).executes(ctx -> preview(ctx.getSource(), surface, Gait.WALK));
+            for (var gait : Gait.values()) {
+                sound.then(Commands.literal(gait.name().toLowerCase(Locale.ROOT))
+                        .executes(ctx -> preview(ctx.getSource(), surface, gait)));
+            }
+            test.then(sound);
+            gain.then(Commands.literal(surface.key()).then(Commands.argument("percent", IntegerArgumentType.integer(0, 100))
+                    .executes(ctx -> {
+                        int percent = IntegerArgumentType.getInteger(ctx, "percent");
+                        GAINS.put(surface, percent);
+                        ctx.getSource().sendSuccess(() -> Component.literal("本地脚步 · " + surface.key() + " " + percent + "%"), false);
+                        return 1;
+                    })));
+        }
+        return root.then(test).then(gain);
+    }
+
+    private static double gain(Surface surface) { return GAINS.getOrDefault(surface, 100) / 100.0; }
+
+    private static int preview(CommandSourceStack source, Surface surface, Gait gait) {
+        var mc = Minecraft.getInstance();
+        if (mc.player == null || !MAP.ownsSteps(mc.player.getUUID())) {
+            source.sendFailure(Component.literal("请先加入支持脚步的地图测试"));
+            return 0;
+        }
+        if (!AudioPreviewCommands.hasStep(surface, gait)) {
+            source.sendFailure(Component.literal("缺少本地采样 " + StepMixer.key(surface, gait) + " · /mceft audio status"));
+            return 0;
+        }
+        if (!AudioPreviewCommands.step(surface, gait, Util.getMillis(), gain(surface), true)) {
+            source.sendFailure(Component.literal("请先执行 /mceft map listen 恢复声音"));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("试听 · " + surface.key() + " / " + gait.name().toLowerCase(Locale.ROOT)
+                + " · " + GAINS.getOrDefault(surface, 100) + "%"), false);
+        return 1;
     }
 
     private static int run(CommandSourceStack source, String operation, String name) {
@@ -101,7 +146,10 @@ final class MapCommands {
             acoustic = " · 全图通口开启 " + open + "/" + MAP.openness().size()
                     + (indoors ? " · 室外声传入 " + Math.round(exposure * 100) + "%" : " · 室外直听");
         }
-        mc.player.displayClientMessage(Component.literal(location + " · " + directions(state) + acoustic), false);
+        var last = MAP.latestSelf();
+        String contact = last == null ? "" : " · 最近落脚 " + StepMixer.key(last.surface(), last.gait())
+                + (AudioPreviewCommands.hasStep(last.surface(), last.gait()) ? "" : "（缺少采样）");
+        mc.player.displayClientMessage(Component.literal(location + " · " + directions(state) + acoustic + contact), false);
         return 1;
     }
 
@@ -169,6 +217,10 @@ final class MapCommands {
             player.displayClientMessage(Component.literal("地图测试 · /mceft audio stop 停止声音，/mceft map listen 恢复"), false);
         } else {
             AudioPreviewCommands.position(mc, sample.elapsedMs(), anchor, exposure);
+        }
+
+        for (var step = MAP.pollStep(sample.elapsedMs()); step != null; step = MAP.pollStep(sample.elapsedMs())) {
+            AudioPreviewCommands.step(step.surface(), step.gait(), step.sequence(), step.gain() * gain(step.surface()), step.own());
         }
 
         var progress = state.progress();

@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import io.github.nanamimanatsu.mceft.audio.room.RoomScene.Box;
+import io.github.nanamimanatsu.mceft.audio.step.Surface;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -63,6 +64,7 @@ public record MapLayout(int version, String dimension, List<Zone> zones) {
             if (kind == Kind.MARKER) {
                 checkId(markerType);
                 checkId(profile);
+                if (markerType.equals("surface")) Surface.parse(profile);
             } else if (markerType != null || profile != null) {
                 throw new IllegalArgumentException("仅刷新点可设置刷新类型和配置标识");
             }

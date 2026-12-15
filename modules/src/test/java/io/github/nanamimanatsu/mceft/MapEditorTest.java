@@ -47,7 +47,9 @@ class MapEditorTest {
     @Test void markerTypeSuggestionsLeaveRoomForOtherConsumers() {
         var result = dispatcher.parse("mceftmap mark ", source(2));
         var suggestions = dispatcher.getCompletionSuggestions(result).join().getList();
-        assertEquals(List.of("ai", "loot"), suggestions.stream().map(Suggestion::getText).sorted().toList());
+        assertEquals(List.of("ai", "loot", "surface"), suggestions.stream().map(Suggestion::getText).sorted().toList());
+        var surfaces = dispatcher.parse("mceftmap mark surface courtyard ", source(2));
+        assertEquals(21, dispatcher.getCompletionSuggestions(surfaces).join().getList().size());
     }
 
     @Test void badArgumentsNeverReachDraftOperations() {
