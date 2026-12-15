@@ -7,7 +7,7 @@ import java.util.Objects;
 
 /** One map playback. The client thread publishes eye positions, the audio worker renders them. */
 public final class MapAmbience {
-    private record Position(long elapsedMs, double x, double y, double z) {}
+    private record Position(long elapsedMs, double x, double y, double z, double exposure) {}
 
     private final RaidEnvironment timeline;
     private final WeatherRoute.Renderer renderer;
@@ -25,11 +25,17 @@ public final class MapAmbience {
     }
 
     public void update(long elapsedMs, double x, double y, double z) {
-        if (elapsedMs < 0 || !Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+        update(elapsedMs, x, y, z, 0);
+    }
+
+    /** Publish the strongest outdoor route and the eye position used to find it as a single snapshot. */
+    public void update(long elapsedMs, double x, double y, double z, double exposure) {
+        if (elapsedMs < 0 || !Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                || !(exposure >= 0 && exposure <= 1)) {
             throw new IllegalArgumentException("Invalid map listener");
         }
         var previous = latest;
-        if (previous == null || elapsedMs >= previous.elapsedMs) latest = new Position(elapsedMs, x, y, z);
+        if (previous == null || elapsedMs >= previous.elapsedMs) latest = new Position(elapsedMs, x, y, z, exposure);
     }
 
     /** Reuse the same 20 ms array. The caller copies it into an output buffer before asking for more. */
@@ -40,7 +46,7 @@ public final class MapAmbience {
         // Bridge client ticks. If updates stall, stop advancing weather after 100 ms.
         for (int offset = 0; offset < pcm.length; offset += WeatherRoute.BLOCK) {
             double second = Math.clamp(nextSecond, now, now + .10);
-            renderer.block(pcm, offset, timeline.at(second), p.x, p.y, p.z);
+            renderer.block(pcm, offset, timeline.at(second), p.x, p.y, p.z, p.exposure);
             nextSecond = second + .01;
         }
         return pcm;

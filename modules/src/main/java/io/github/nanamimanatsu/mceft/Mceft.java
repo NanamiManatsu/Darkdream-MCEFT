@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -66,6 +67,10 @@ public final class Mceft {
         map.playToClient(EditorChannel.Preview.TYPE, EditorChannel.Preview.CODEC,
                 (packet, context) -> PREVIEW = packet.layout() == null ? null : packet);
         map.playToClient(MapChannel.Layout.TYPE, MapChannel.Layout.CODEC, (packet, context) -> {
+            var view = INBOX.view();
+            if (view != null) MAP.accept(view.session(), ENVIRONMENT.read(view.session(), Util.getMillis()), packet);
+        });
+        map.playToClient(MapChannel.Portals.TYPE, MapChannel.Portals.CODEC, (packet, context) -> {
             var view = INBOX.view();
             if (view != null) MAP.accept(view.session(), ENVIRONMENT.read(view.session(), Util.getMillis()), packet);
         });
@@ -153,6 +158,18 @@ public final class Mceft {
                 @Override public MapTrial.Feet locate(EnvironmentRounds.Listener listener) {
                     var player = connected(listener);
                     return player == null || !player.isAlive() || player.isSpectator() ? null : feet(player);
+                }
+
+                @Override public Map<String, Integer> sample(EnvironmentRounds.Listener listener, PortalSensors sensors) {
+                    var player = connected(listener);
+                    return player == null ? Map.of() : sensors.sample(player.serverLevel());
+                }
+
+                @Override public void send(EnvironmentRounds.Listener listener, MapChannel.Portals packet) {
+                    var player = connected(listener);
+                    if (player != null && player.connection.hasChannel(MapChannel.Portals.TYPE)) {
+                        PacketDistributor.sendToPlayer(player, packet);
+                    }
                 }
 
                 @Override public void send(EnvironmentRounds.Listener listener, MapChannel.State state) {

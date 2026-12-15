@@ -1,7 +1,13 @@
 package io.github.nanamimanatsu.mceft;
 
+import io.github.nanamimanatsu.mceft.audio.room.OutdoorPaths;
+import io.github.nanamimanatsu.mceft.environment.MapLayout;
 import io.github.nanamimanatsu.mceft.environment.RouteLayout;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** The route shares the environment subscription and never changes its clock. */
@@ -12,6 +18,10 @@ final class MapInbox {
     private RouteLayout layout;
     private MapChannel.Anchor expectedAnchor;
     private UUID layoutRaid;
+    private OutdoorPaths paths;
+    private Map<String, Integer> openness = Map.of();
+    private final Set<String> fixed = new HashSet<>();
+    private int revision;
 
     void begin(UUID subscription) { begin(subscription, ""); }
 
@@ -20,6 +30,10 @@ final class MapInbox {
         layout = name.isEmpty() ? RouteLayout.demo() : null;
         expectedAnchor = null;
         layoutRaid = null;
+        paths = null;
+        openness = Map.of();
+        fixed.clear();
+        revision = 0;
         this.subscription = subscription;
         state = null;
     }
@@ -33,7 +47,33 @@ final class MapInbox {
         layout = RouteLayout.compile(packet.layout());
         expectedAnchor = MapChannel.Anchor.absolute(packet.layout());
         layoutRaid = packet.raid();
+        var links = new HashMap<String, Integer>();
+        for (var zone : packet.layout().zones()) {
+            if (zone.from() == null) continue;
+            links.put(zone.id(), zone.open() ? 100 : 0);
+            if (zone.kind() == MapLayout.Kind.OPENING) fixed.add(zone.id());
+        }
+        openness = Map.copyOf(links);
+        if (!links.isEmpty()) paths = new OutdoorPaths(packet.layout());
         return true;
+    }
+
+    boolean accept(UUID session, EnvironmentInbox.Reading reading, MapChannel.Portals packet) {
+        if (reading == null || paths == null || state != null && state.ended()
+                || !packet.session().equals(session) || !packet.subscription().equals(subscription)
+                || !reading.subscription().equals(subscription) || !packet.raid().equals(layoutRaid)
+                || !reading.weather().raidId().equals(layoutRaid) || packet.revision() <= revision
+                || !packet.openness().keySet().equals(openness.keySet())) return false;
+        for (String id : fixed) if (packet.openness().get(id) != 100) return false;
+        revision = packet.revision();
+        openness = packet.openness();
+        return true;
+    }
+
+    Map<String, Integer> openness() { return openness; }
+
+    double exposure(String room, double x, double y, double z) {
+        return paths == null ? 0 : paths.exposure(room, x, y, z, openness);
     }
 
     boolean accept(UUID session, EnvironmentInbox.Reading reading, MapChannel.State packet) {

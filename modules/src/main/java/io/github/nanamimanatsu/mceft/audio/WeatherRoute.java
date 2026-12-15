@@ -49,20 +49,24 @@ public final class WeatherRoute {
             double t = (double) start / RATE;
             double x = stayOutside ? -1 : t - 4;
             var weather = start == 0 ? first : timeline.at(first.elapsedSeconds() + t);
-            renderer.block(samples, start, weather, x, 1.6, 0);
+            renderer.block(samples, start, weather, x, 1.6, 0, 0);
         }
         return samples;
     }
 
     /** A continuous listener. The sample cursor and all filter memories span buffer boundaries. */
     static final class Renderer {
+        private static final int FADE_FRAMES = RATE / 2;
         private final RoomScene.Session rooms;
         private final Map<String, Profile> profiles = new HashMap<>();
         private final AmbientListener listener;
+        private final AmbientListener outside;
         private final HeadphoneMixer mixer = new HeadphoneMixer();
         private final Ambience sound = new Ambience();
         private final int length;
         private int frame;
+        private double exposure, target, step;
+        private int remaining;
 
         Renderer(UUID raid, int length) {
             this(raid, length, ROOMS);
@@ -76,17 +80,30 @@ public final class WeatherRoute {
                 profiles.put(room.id(), new Profile(bounds.y0(), bounds.y1(), .20, .80));
             }
             listener = new AmbientListener(raid, DaylightMix.DEFAULT);
+            outside = new AmbientListener(raid, DaylightMix.DEFAULT);
             this.length = length;
         }
 
-        void block(short[] samples, int start, RaidEnvironment.State weather, double x, double y, double z) {
+        void block(short[] samples, int start, RaidEnvironment.State weather, double x, double y, double z,
+                   double requested) {
             var room = rooms.update(x, y, z, frame == 0 ? 0 : (double) BLOCK / RATE);
             var profile = profiles.getOrDefault(room.roomId(), OUTSIDE);
             var levels = listener.update(weather, Season.TEMPERATE, room, profile, y);
+            // Keep the outdoor rain bands in phase even if the route opens mid-storm.
+            var exterior = outside.update(weather, Season.TEMPERATE, room, OUTSIDE, y);
+            if (frame == 0) {
+                exposure = target = requested;
+            } else if (requested != target) {
+                target = requested;
+                remaining = FADE_FRAMES;
+                step = (target - exposure) / remaining;
+            }
             int end = Math.min(start + BLOCK, samples.length);
             for (int i = start; i < end; i++, frame++) {
-                float world = sound.environment(levels, frame);
-                float rain = sound.precipitation(levels);
+                if (remaining > 0) exposure = --remaining == 0 ? target : exposure + step;
+                float through = (float) exposure * levels.indoors();
+                float world = sound.environment(levels, frame, through);
+                float rain = sound.precipitation(levels, exterior, through);
                 samples[i] = ListeningRoute.encode(mixer.process(world, rain, 0, 0, 0), frame, length);
             }
         }
@@ -99,7 +116,7 @@ public final class WeatherRoute {
         private float leaves, insects, insectTail, low, mid, high, gust, rustle;
         private float patter, roof, trickle, drops;
 
-        float environment(AmbientListener.Levels mix, int frame) {
+        float environment(AmbientListener.Levels mix, int frame, float through) {
             float noise = air.nextFloat(-1, 1);
             low += .007f * (noise - low);
             mid += .033f * (noise - mid);
@@ -115,10 +132,10 @@ public final class WeatherRoute {
             insectTail += .30f * (insects - insectTail);
             float daylight = .062f * leaves * rustle;
             float night = (.028f + .015f * (float) Math.sin(frame * 0.0041)) * (insects - insectTail);
-            return (daylight * mix.day() + night * mix.night() + wind) * (1 - .83f * mix.indoors());
+            return (daylight * mix.day() + night * mix.night() + wind) * (1 - .83f * (mix.indoors() - through));
         }
 
-        float precipitation(AmbientListener.Levels mix) {
+        float precipitation(AmbientListener.Levels mix, AmbientListener.Levels exterior, float through) {
             float noise = water.nextFloat(-1, 1);
             float strike = water.nextFloat();
             if (strike < .00065f) drops = water.nextFloat(.12f, .32f);
@@ -127,11 +144,17 @@ public final class WeatherRoute {
             trickle *= .979f;
             patter += .48f * (noise - patter);
             roof += .075f * (noise - roof);
-            float hiss = (.014f + drops) * mix.lightRain() + (.042f + trickle) * mix.rain()
-                    + (.078f + trickle + .4f * drops) * mix.downpour();
             float outdoor = .68f * noise + .55f * patter;
             float indoor = 2.1f * roof + .28f * patter;
-            return hiss * (outdoor + (indoor - outdoor) * mix.indoors());
+            float local = hiss(mix) * (outdoor + (indoor - outdoor) * mix.indoors());
+            if (through == 0) return local;
+            // Blend two gains on the same drops. The local side retains the room's height profile.
+            return local * (1 - through) + hiss(exterior) * outdoor * through;
+        }
+
+        private float hiss(AmbientListener.Levels mix) {
+            return (.014f + drops) * mix.lightRain() + (.042f + trickle) * mix.rain()
+                    + (.078f + trickle + .4f * drops) * mix.downpour();
         }
     }
 

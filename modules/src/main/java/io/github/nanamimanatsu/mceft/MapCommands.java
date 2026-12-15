@@ -21,6 +21,8 @@ final class MapCommands {
     private static final MapInbox MAP = Mceft.MAP;
     private static RoomScene.Session rooms;
     private static String location;
+    private static double exposure;
+    private static boolean indoors;
     private static Phase lastPhase;
     private static long cancelledUntil;
     private static MapHud hud;
@@ -91,9 +93,15 @@ final class MapCommands {
             return 0;
         }
         if (operation.equals("listen")) {
-            AudioPreviewCommands.follow(mc, view.session(), sample, state.anchor());
+            AudioPreviewCommands.follow(mc, view.session(), sample, state.anchor(), exposure);
         }
-        mc.player.displayClientMessage(Component.literal(location + " · " + directions(state)), false);
+        String acoustic = "";
+        if (!MAP.openness().isEmpty()) {
+            long open = MAP.openness().values().stream().filter(v -> v > 0).count();
+            acoustic = " · 全图通口开启 " + open + "/" + MAP.openness().size()
+                    + (indoors ? " · 室外声传入 " + Math.round(exposure * 100) + "%" : " · 室外直听");
+        }
+        mc.player.displayClientMessage(Component.literal(location + " · " + directions(state) + acoustic), false);
         return 1;
     }
 
@@ -101,6 +109,8 @@ final class MapCommands {
         AudioPreviewCommands.stopMap();
         MAP.clear();
         rooms = null;
+        exposure = 0;
+        indoors = false;
         lastPhase = null;
         cancelledUntil = 0;
         hud = null;
@@ -144,8 +154,10 @@ final class MapCommands {
         var player = mc.player;
         boolean first = rooms == null;
         if (first) rooms = MAP.layout().scene().open(0);
-        var room = rooms.update(player.getX() - anchor.x(), player.getEyeY() - anchor.y(),
-                player.getZ() - anchor.z(), 0);
+        double x = player.getX() - anchor.x(), y = player.getEyeY() - anchor.y(), z = player.getZ() - anchor.z();
+        var room = rooms.update(x, y, z, 0);
+        indoors = room.indoorMix() > 0;
+        exposure = indoors ? MAP.exposure(room.roomId(), x, y, z) : 0;
         location = MAP.named() ? (room.roomId().isEmpty() ? "标注区外" : room.roomId()) : switch (room.roomId()) {
             case "yard" -> "庭院";
             case "cabin" -> "木屋";
@@ -153,10 +165,10 @@ final class MapCommands {
             default -> "标注区外";
         };
         if (first) {
-            AudioPreviewCommands.follow(mc, view.session(), sample, anchor);
+            AudioPreviewCommands.follow(mc, view.session(), sample, anchor, exposure);
             player.displayClientMessage(Component.literal("地图测试 · /mceft audio stop 停止声音，/mceft map listen 恢复"), false);
         } else {
-            AudioPreviewCommands.position(mc, sample.elapsedMs(), anchor);
+            AudioPreviewCommands.position(mc, sample.elapsedMs(), anchor, exposure);
         }
 
         var progress = state.progress();
