@@ -4,7 +4,6 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -14,6 +13,8 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.concurrent.CompletableFuture;
 
 @EventBusSubscriber(modid = Mceft.ID, value = Dist.CLIENT)
 public final class StashCommands {
@@ -44,7 +45,10 @@ public final class StashCommands {
 
     @SubscribeEvent
     public static void reload(RegisterClientReloadListenersEvent event) {
-        event.registerReloadListener((ResourceManagerReloadListener) manager -> AudioPreviewCommands.stop());
+        event.registerReloadListener((barrier, manager, prepareProfiler, applyProfiler, prepare, apply) ->
+                CompletableFuture.supplyAsync(AudioPreviewCommands::loadBank, prepare)
+                        .thenCompose(barrier::wait)
+                        .thenAcceptAsync(AudioPreviewCommands::installBank, apply));
     }
 
     @SubscribeEvent

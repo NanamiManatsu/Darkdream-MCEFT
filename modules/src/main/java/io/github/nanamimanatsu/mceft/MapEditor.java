@@ -5,6 +5,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import io.github.nanamimanatsu.mceft.audio.step.Surface;
 import io.github.nanamimanatsu.mceft.environment.MapLayout;
 import io.github.nanamimanatsu.mceft.environment.MapLayout.Kind;
 import io.github.nanamimanatsu.mceft.environment.MapLayout.Zone;
@@ -116,8 +117,10 @@ final class MapEditor {
             link.then(literal(label(kind)).then(endpoint("from").then(to)));
         }
         var type = word("type").suggests((ctx, builder) ->
-                SharedSuggestionProvider.suggest(List.of("loot", "ai"), builder));
-        var profile = word("profile").executes(ctx -> edit(ctx, draft -> describe(draft,
+                SharedSuggestionProvider.suggest(List.of("loot", "ai", "surface"), builder));
+        var profile = word("profile").suggests((ctx, builder) -> getString(ctx, "type").equals("surface")
+                ? SharedSuggestionProvider.suggest(java.util.Arrays.stream(Surface.values()).map(Surface::key), builder)
+                : builder.buildFuture()).executes(ctx -> edit(ctx, draft -> describe(draft,
                 draft.marker(getString(ctx, "type"), getString(ctx, "id"), getString(ctx, "profile")))));
         root.then(literal("mark").then(type.then(word("id").then(profile))));
         event.getDispatcher().register(root.then(spawn).then(exit)

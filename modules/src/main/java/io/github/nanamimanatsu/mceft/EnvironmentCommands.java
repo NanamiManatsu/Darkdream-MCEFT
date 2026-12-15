@@ -61,7 +61,7 @@ final class EnvironmentCommands {
         String text = describe(sample);
         if (!operation.equals("status")) {
             boolean outside = operation.equals("outdoor");
-            AudioPreviewCommands.playSynced(mc, view.session(), sample, outside);
+            if (!AudioPreviewCommands.playSynced(mc, view.session(), sample, outside)) return 0;
             text += outside ? " · 试听全程室外" : " · 试听进出木屋";
         }
         mc.player.displayClientMessage(Component.literal(text), false);

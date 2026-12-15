@@ -108,7 +108,7 @@ public final class PreviewPlayer {
 
     private void play(Request clip) {
         short[] samples = clip.streaming ? null : clip.samples.get();
-        if (requested != clip) return;
+        if (requested != clip || (!clip.streaming && samples.length == 0)) return;
         try (var output = open.apply(clip.device)) {
             if (requested != clip) return;
             Controls current = controls;

@@ -1,6 +1,9 @@
 package io.github.nanamimanatsu.mceft.audio;
 
 import io.github.nanamimanatsu.mceft.audio.room.RoomScene;
+import io.github.nanamimanatsu.mceft.audio.step.Gait;
+import io.github.nanamimanatsu.mceft.audio.step.StepMixer;
+import io.github.nanamimanatsu.mceft.audio.step.Surface;
 import io.github.nanamimanatsu.mceft.environment.RaidEnvironment;
 
 import java.util.Objects;
@@ -13,6 +16,8 @@ public final class MapAmbience {
     private final WeatherRoute.Renderer renderer;
     private final short[] pcm = new short[2 * WeatherRoute.BLOCK];
     private volatile Position latest;
+    private final StepMixer steps;
+    private volatile float weatherGain = 1, playerGain = 1;
     private double nextSecond;
 
     public MapAmbience(RaidEnvironment timeline) {
@@ -20,8 +25,13 @@ public final class MapAmbience {
     }
 
     public MapAmbience(RaidEnvironment timeline, RoomScene scene) {
+        this(timeline, scene, SoundBank.empty());
+    }
+
+    public MapAmbience(RaidEnvironment timeline, RoomScene scene, SoundBank bank) {
         this.timeline = Objects.requireNonNull(timeline);
-        renderer = new WeatherRoute.Renderer(timeline.at(0).raidId(), Integer.MAX_VALUE, scene);
+        renderer = new WeatherRoute.Renderer(timeline.at(0).raidId(), Integer.MAX_VALUE, scene, bank);
+        steps = new StepMixer(bank);
     }
 
     public void update(long elapsedMs, double x, double y, double z) {
@@ -38,6 +48,15 @@ public final class MapAmbience {
         if (previous == null || elapsedMs >= previous.elapsedMs) latest = new Position(elapsedMs, x, y, z, exposure);
     }
 
+    public void gains(float weather, float players) {
+        weatherGain = Math.clamp(weather, 0, 1);
+        playerGain = Math.clamp(players, 0, 1);
+    }
+
+    public void step(Surface surface, Gait gait, long sequence, double gain, boolean own) {
+        if (playerGain > 0) steps.offer(surface, gait, sequence, gain, own);
+    }
+
     /** Reuse the same 20 ms array. The caller copies it into an output buffer before asking for more. */
     short[] nextChunk() {
         var p = latest;
@@ -49,6 +68,7 @@ public final class MapAmbience {
             renderer.block(pcm, offset, timeline.at(second), p.x, p.y, p.z, p.exposure);
             nextSecond = second + .01;
         }
+        steps.mix(pcm, weatherGain, playerGain);
         return pcm;
     }
 }

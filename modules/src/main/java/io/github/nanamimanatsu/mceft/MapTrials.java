@@ -50,5 +50,10 @@ final class MapTrials {
         if (elapsedMs == EnvironmentRounds.DURATION_MS) routes.clear();
     }
 
+    boolean has(UUID player) {
+        for (var route : routes.values()) if (route.has(player)) return true;
+        return false;
+    }
+
     boolean empty() { return routes.isEmpty(); }
 }

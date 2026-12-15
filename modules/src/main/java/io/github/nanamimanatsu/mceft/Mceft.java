@@ -1,6 +1,8 @@
 package io.github.nanamimanatsu.mceft;
 
 import com.mojang.logging.LogUtils;
+import io.github.nanamimanatsu.mceft.audio.step.StepCadence;
+import io.github.nanamimanatsu.mceft.audio.step.Surface;
 import io.github.nanamimanatsu.mceft.catalog.ItemCatalog;
 import io.github.nanamimanatsu.mceft.environment.EnvironmentRounds;
 import io.github.nanamimanatsu.mceft.environment.MapLayout;
@@ -75,6 +77,11 @@ public final class Mceft {
             if (view != null) MAP.accept(view.session(), ENVIRONMENT.read(view.session(), Util.getMillis()), packet);
         });
         map.playToClient(MapChannel.State.TYPE, MapChannel.State.CODEC, (packet, context) -> {
+            var view = INBOX.view();
+            if (view != null && MAP.accept(view.session(), ENVIRONMENT.read(view.session(), Util.getMillis()), packet)
+                    && context.listener().hasChannel(StepChannel.TYPE)) MAP.bindSteps(context.player().getUUID());
+        });
+        map.playToClient(StepChannel.TYPE, StepChannel.CODEC, (packet, context) -> {
             var view = INBOX.view();
             if (view != null) MAP.accept(view.session(), ENVIRONMENT.read(view.session(), Util.getMillis()), packet);
         });
@@ -160,6 +167,27 @@ public final class Mceft {
                     return player == null || !player.isAlive() || player.isSpectator() ? null : feet(player);
                 }
 
+                @Override public StepCadence.Sample motion(EnvironmentRounds.Listener listener, MapTrial.Feet feet) {
+                    var p = connected(listener);
+                    if (p == null || !p.connection.hasChannel(StepChannel.TYPE)) return null;
+                    boolean excluded = p.isPassenger() || p.isSwimming() || p.isUnderWater() || p.isFallFlying()
+                            || p.getAbilities().flying || p.isSleeping() || p.isSilent();
+                    return new StepCadence.Sample(feet.x(), feet.y(), feet.z(), p.getYRot(), !excluded && StepSurface.grounded(p),
+                            p.isSprinting(), p.isCrouching(), excluded);
+                }
+
+                @Override public Surface surface(EnvironmentRounds.Listener listener, List<MapLayout.Marker> overrides) {
+                    var p = connected(listener);
+                    return p == null ? null : StepSurface.at(p, overrides);
+                }
+
+                @Override public void send(EnvironmentRounds.Listener listener, StepChannel step) {
+                    var player = connected(listener);
+                    if (player != null && player.connection.hasChannel(StepChannel.TYPE)) {
+                        PacketDistributor.sendToPlayer(player, step);
+                    }
+                }
+
                 @Override public Map<String, Integer> sample(EnvironmentRounds.Listener listener, PortalSensors sensors) {
                     var player = connected(listener);
                     return player == null ? Map.of() : sensors.sample(player.serverLevel());
@@ -235,6 +263,7 @@ public final class Mceft {
     private void start(ServerStartingEvent event) {
         maps = new MapLibrary(event.getServer().getWorldPath(LevelResource.ROOT).resolve(ID).resolve("maps"));
         trials = new MapTrials(maps);
+        StepRouting.trials = trials;
         catalog = null;
         try {
             var loaded = ItemCatalog.load(FMLPaths.CONFIGDIR.get().resolve(ID).resolve("items"));
@@ -251,6 +280,7 @@ public final class Mceft {
     private void stop(ServerStoppedEvent event) {
         catalog = null;
         rounds = null;
+        StepRouting.trials = null;
         trials = null;
         editor.clear();
         maps = null;

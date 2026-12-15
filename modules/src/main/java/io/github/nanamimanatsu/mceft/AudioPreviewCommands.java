@@ -2,17 +2,27 @@ package io.github.nanamimanatsu.mceft;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.logging.LogUtils;
+import io.github.nanamimanatsu.mceft.audio.ListeningRoute;
 import io.github.nanamimanatsu.mceft.audio.ListeningRoute.Mode;
+import io.github.nanamimanatsu.mceft.audio.SoundBank;
 import io.github.nanamimanatsu.mceft.audio.MapAmbience;
 import io.github.nanamimanatsu.mceft.audio.PreviewPlayer;
 import io.github.nanamimanatsu.mceft.audio.WeatherRoute;
 import io.github.nanamimanatsu.mceft.audio.output.OpenAlOutput;
+import io.github.nanamimanatsu.mceft.audio.step.Gait;
+import io.github.nanamimanatsu.mceft.audio.step.StepMixer;
+import io.github.nanamimanatsu.mceft.audio.step.Surface;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundSource;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.loading.FMLPaths;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -24,13 +34,62 @@ final class AudioPreviewCommands {
     private static MapAmbience ambience;
     private static String device;
     private static SoundSource category;
+    private static SoundBank bank = SoundBank.empty();
+    private static final String HELP = " · config/mceft/audio · 补齐后按 F3+T 重载";
+
+    static SoundBank loadBank() {
+        try {
+            var custom = FMLPaths.CONFIGDIR.get().resolve(Mceft.ID).resolve("audio");
+            String development = System.getProperty("mceft.devAudio");
+            if (development != null) return SoundBank.load(Path.of(development));
+            if (Files.exists(custom)) return SoundBank.load(custom);
+            var file = ModList.get().getModFileById(Mceft.ID).getFile();
+            return SoundBank.load(file.findResource(Mceft.ID, "audio", "active"));
+        } catch (IOException | RuntimeException ex) {
+            LogUtils.getLogger().warn("MCEFT 本地音效载入失败", ex);
+            return SoundBank.empty();
+        }
+    }
+
+    static void installBank(SoundBank next) {
+        stop();
+        bank = next;
+        LogUtils.getLogger().info("MCEFT 本地音效 {}", status());
+        next.warnings().forEach(message -> LogUtils.getLogger().warn("MCEFT 音效 {}", message));
+    }
+
+    static boolean hasStep(Surface surface, Gait gait) {
+        return bank.has(StepMixer.key(surface, gait));
+    }
+
+    static String status() {
+        int steps = 0;
+        for (Surface surface : Surface.values()) {
+            if (surface == Surface.GENERIC) continue;
+            for (Gait gait : Gait.values()) if (hasStep(surface, gait)) steps++;
+        }
+        return bank.count() + " 个文件 · 脚步 " + steps + "/" + (Surface.values().length - 1) * Gait.values().length
+                + " 组 · 环境 " + WeatherRoute.layerCount(bank) + " 层 · 喘息 " + (bank.has("breath/low") ? "有" : "缺")
+                + (bank.warnings().isEmpty() ? "" : " · " + bank.warnings().size() + " 条警告，见日志");
+    }
+
+    private static boolean available(Minecraft mc, boolean weather) {
+        if (weather ? WeatherRoute.layerCount(bank) > 0 : bank.has("steps/concrete/walk") || bank.has("breath/low")) return true;
+        String missing = weather ? "weather 下的环境音" : "steps/concrete/walk 和 breath/low";
+        mc.player.displayClientMessage(Component.literal("缺少 " + missing + HELP), false);
+        return false;
+    }
 
     static LiteralArgumentBuilder<CommandSourceStack> commands() {
         var audio = Commands.literal("audio").executes(ctx -> {
             ctx.getSource().sendSuccess(() -> Component.literal(
-                    "声音试听  /mceft audio normal | clear | warm | switch | weather | outdoor | stop"), false);
+                    "声音试听  /mceft audio normal | clear | warm | switch | weather | outdoor | status | stop"), false);
             return 1;
         });
+        audio.then(Commands.literal("status").executes(ctx -> {
+            ctx.getSource().sendSuccess(() -> Component.literal(status() + HELP), false);
+            return 1;
+        }));
         for (Mode mode : Mode.values()) {
             String name = mode.name().toLowerCase(Locale.ROOT);
             audio.then(Commands.literal(name).executes(ctx -> {
@@ -40,12 +99,15 @@ final class AudioPreviewCommands {
                     ctx.getSource().sendFailure(Component.literal("请先执行 /mceft enter"));
                     return 0;
                 }
+                if (!available(mc, mode.ambient())) return 0;
+                var current = bank;
                 prepare(mc, view.session(), false, mode.ambient() ? SoundSource.WEATHER : SoundSource.PLAYERS);
-                PLAYER.start(mode, device, volume(mc), mc.isPaused());
+                PLAYER.start(() -> ListeningRoute.render(mode, current), device, volume(mc), mc.isPaused());
                 String scene = switch (mode) {
                     case WEATHER -> "风雨入夜 · 第 4 秒进屋，第 12 秒出屋";
                     case OUTDOOR -> "风雨入夜 · 全程室外对照";
-                    default -> "石地 → 木屋 → 喘息";
+                    default -> (bank.has("steps/concrete/walk") ? "石地脚步" : "缺石地脚步")
+                            + (bank.has("breath/low") ? " · 第 4–7 秒喘息" : " · 缺喘息采样");
                 };
                 mc.player.displayClientMessage(Component.literal("MCEFT · " + name + " · " + scene
                         + " · " + mode.seconds() + " 秒 · /mceft audio stop 可停止"), false);
@@ -58,25 +120,48 @@ final class AudioPreviewCommands {
         }));
     }
 
-    static void playSynced(Minecraft mc, UUID token, EnvironmentInbox.Reading sample, boolean outside) {
+    static boolean playSynced(Minecraft mc, UUID token, EnvironmentInbox.Reading sample, boolean outside) {
+        if (!available(mc, true)) return false;
+        var current = bank;
         prepare(mc, token, true, SoundSource.WEATHER);
-        PLAYER.start(() -> WeatherRoute.render(sample.timeline(), sample.elapsedMs(), sample.remainingMs(), outside),
+        PLAYER.start(() -> WeatherRoute.render(sample.timeline(), sample.elapsedMs(), sample.remainingMs(), outside, current),
                 device, volume(mc), mc.isPaused());
+        return true;
     }
 
     static void follow(Minecraft mc, UUID token, EnvironmentInbox.Reading reading,
                        MapChannel.Anchor anchor, double exposure) {
-        prepare(mc, token, true, SoundSource.WEATHER);
-        ambience = new MapAmbience(reading.timeline(), Mceft.MAP.layout().scene());
+        boolean weather = WeatherRoute.layerCount(bank) > 0;
+        boolean steps = bank.keys().stream().anyMatch(key -> key.startsWith("steps/"));
+        mc.player.displayClientMessage(Component.literal("地图音效 · " + status()
+                + (!steps && !weather ? HELP : " · 缺少的采样静音")), false);
+        if (!steps && !weather) {
+            stop();
+            return;
+        }
+        prepare(mc, token, true, SoundSource.MASTER);
+        ambience = new MapAmbience(reading.timeline(), Mceft.MAP.layout().scene(), bank);
+        if (steps && mc.options.getSoundSourceVolume(SoundSource.PLAYERS) == 0)
+            mc.player.displayClientMessage(Component.literal("MCEFT 脚步已静音，请检查玩家音量"), false);
+        if (weather && mc.options.getSoundSourceVolume(SoundSource.WEATHER) == 0)
+            mc.player.displayClientMessage(Component.literal("MCEFT 环境已静音，请检查天气音量"), false);
         position(mc, reading.elapsedMs(), anchor, exposure);
         PLAYER.start(ambience, device, volume(mc), mc.isPaused());
     }
 
     static void position(Minecraft mc, long elapsedMs, MapChannel.Anchor anchor, double exposure) {
         if (ambience == null) return;
+        ambience.gains(mc.options.getSoundSourceVolume(SoundSource.WEATHER),
+                mc.options.getSoundSourceVolume(SoundSource.PLAYERS));
         var player = mc.player;
         ambience.update(elapsedMs, player.getX() - anchor.x(), player.getEyeY() - anchor.y(),
                 player.getZ() - anchor.z(), exposure);
+    }
+
+    static boolean step(Surface surface, Gait gait, long sequence, double gain, boolean own) {
+        if (ambience == null || !PLAYER.active()) return false;
+        ambience.step(surface, gait, sequence, gain, own);
+        return true;
     }
 
     static void stopMap() {
@@ -90,7 +175,7 @@ final class AudioPreviewCommands {
         device = mc.options.soundDevice().get();
         category = source;
         String hint = muteHint(mc.options.getSoundSourceVolume(SoundSource.MASTER),
-                mc.options.getSoundSourceVolume(source), source);
+                source == SoundSource.MASTER ? 1 : mc.options.getSoundSourceVolume(source), source);
         if (!hint.isEmpty()) mc.player.displayClientMessage(Component.literal(hint), false);
     }
 
@@ -135,8 +220,8 @@ final class AudioPreviewCommands {
     }
 
     private static float volume(Minecraft mc) {
-        return mc.options.getSoundSourceVolume(SoundSource.MASTER)
-                * mc.options.getSoundSourceVolume(category);
+        float master = mc.options.getSoundSourceVolume(SoundSource.MASTER);
+        return ambience == null ? master * mc.options.getSoundSourceVolume(category) : master;
     }
 
     private AudioPreviewCommands() {}
