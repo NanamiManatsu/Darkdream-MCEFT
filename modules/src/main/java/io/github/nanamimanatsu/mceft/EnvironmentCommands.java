@@ -47,6 +47,7 @@ final class EnvironmentCommands {
         }
         long now = Util.getMillis();
         if (operation.equals("join")) {
+            MapCommands.clear();
             AudioPreviewCommands.stopSynced();
             PacketDistributor.sendToServer(INBOX.join(view.session(), now));
             return 1;
@@ -81,7 +82,7 @@ final class EnvironmentCommands {
         }
         var sample = INBOX.read(view.session(), now);
         if (sample == null) return;
-        if (sample.remainingMs() == 0) {
+        if (sample.remainingMs() == 0 && (INBOX.ended() || Mceft.MAP.subscription() == null)) {
             leave(mc, "环境测试场次已结束");
         } else if (!sample.subscription().equals(announced)) {
             announced = sample.subscription();
@@ -89,7 +90,8 @@ final class EnvironmentCommands {
         }
     }
 
-    private static void leave(Minecraft mc, String message) {
+    static void leave(Minecraft mc, String message) {
+        MapCommands.clear();
         AudioPreviewCommands.stopSynced();
         announced = null;
         var request = INBOX.leave();

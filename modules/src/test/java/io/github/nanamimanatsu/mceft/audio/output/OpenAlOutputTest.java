@@ -2,6 +2,8 @@ package io.github.nanamimanatsu.mceft.audio.output;
 
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.lwjgl.openal.AL;
@@ -15,6 +17,43 @@ import static org.lwjgl.openal.EnumerateAllExt.ALC_ALL_DEVICES_SPECIFIER;
 /** Opt in on a machine with an OpenAL output. All samples are silent. */
 @EnabledIfEnvironmentVariable(named = "MCEFT_TEST_OPENAL", matches = "true")
 class OpenAlOutputTest {
+    @Test void streamRefillsOnlyProcessedBuffersAndRecoversFromUnderrun() throws InterruptedException {
+        long host = alcGetCurrentContext();
+        var count = new AtomicInteger();
+        short[] silent = new short[960];
+        Supplier<short[]> chunk = () -> {
+            count.incrementAndGet();
+            return silent;
+        };
+        try (var output = new OpenAlOutput()) {
+            output.gain(0);
+            output.pause(true);
+            output.stream(chunk, 48000);
+            assertEquals(0, count.get());
+            output.pause(false);
+            output.stream(chunk, 48000);
+            assertEquals(3, count.get());
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (count.get() < 8 && System.nanoTime() < end) {
+                Thread.sleep(5);
+                output.stream(chunk, 48000);
+            }
+            assertTrue(count.get() >= 8);
+            output.pause(true);
+            int held = count.get();
+            output.stream(chunk, 48000);
+            assertEquals(held, count.get());
+            output.pause(false);
+            end = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (output.playing() && System.nanoTime() < end) Thread.sleep(10);
+            assertFalse(output.playing());
+            output.stream(chunk, 48000);
+            assertEquals(held + 3, count.get());
+            assertTrue(output.playing());
+        }
+        assertEquals(host, alcGetCurrentContext());
+    }
+
     @Test void pauseBeforePlaybackAndAfterCompletion() throws InterruptedException {
         try (var output = new OpenAlOutput()) {
             assertFalse(output.playing());

@@ -62,6 +62,9 @@ public final class EnvironmentRounds {
     private long startedMs;
     private long elapsedMs;
 
+    /** Last authoritative sample, including the closing tick until the next round begins. */
+    public long elapsedMs() { return elapsedMs; }
+
     /** Dispatch tick(nowMs) first so that any previous round's end notifications are delivered. */
     public Update join(Listener listener, long nowMs, long unixSeconds) {
         Objects.requireNonNull(listener, "listener");

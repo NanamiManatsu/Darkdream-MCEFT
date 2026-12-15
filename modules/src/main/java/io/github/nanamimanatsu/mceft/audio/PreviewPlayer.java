@@ -12,7 +12,12 @@ import java.util.function.Supplier;
  * renders. Only the worker creates, uses and releases device resources.
  */
 public final class PreviewPlayer {
-    private record Request(Supplier<short[]> samples, String device) {}
+    private record Request(Supplier<short[]> samples, String device, boolean streaming) {
+        Request {
+            Objects.requireNonNull(samples);
+            Objects.requireNonNull(device);
+        }
+    }
     private record Controls(float gain, boolean paused) {}
 
     private final Function<String, AudioOutput> open;
@@ -36,8 +41,15 @@ public final class PreviewPlayer {
         start(() -> render.apply(mode), device, gain, paused);
     }
 
-    public synchronized void start(Supplier<short[]> samples, String device, float gain, boolean paused) {
-        var next = new Request(Objects.requireNonNull(samples), Objects.requireNonNull(device));
+    public void start(Supplier<short[]> samples, String device, float gain, boolean paused) {
+        start(new Request(samples, device, false), gain, paused);
+    }
+
+    public void start(MapAmbience source, String device, float gain, boolean paused) {
+        start(new Request(source::nextChunk, device, true), gain, paused);
+    }
+
+    private synchronized void start(Request next, float gain, boolean paused) {
         update(gain, paused);
         failure = null;
         requested = next;
@@ -95,7 +107,7 @@ public final class PreviewPlayer {
     }
 
     private void play(Request clip) {
-        short[] samples = clip.samples.get();
+        short[] samples = clip.streaming ? null : clip.samples.get();
         if (requested != clip) return;
         try (var output = open.apply(clip.device)) {
             if (requested != clip) return;
@@ -103,14 +115,15 @@ public final class PreviewPlayer {
             output.gain(current.gain);
             output.pause(current.paused);
             if (requested != clip) return;
-            output.play(samples, ListeningRoute.RATE);
-            while (requested == clip && output.playing()) {
+            if (!clip.streaming) output.play(samples, ListeningRoute.RATE);
+            while (requested == clip && (clip.streaming || output.playing())) {
                 Controls next = controls;
                 if (next != current) {
                     output.gain(next.gain);
                     output.pause(next.paused);
                     current = next;
                 }
+                if (clip.streaming && !current.paused) output.stream(clip.samples, ListeningRoute.RATE);
                 LockSupport.parkNanos(10_000_000L);
             }
         }
