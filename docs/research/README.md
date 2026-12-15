@@ -1,6 +1,6 @@
 # 技术预研
 
-**第二轮专题**　[13 · 部位失效、动作限制与局后恢复](13-body-health.md) · [身体与生存设计](../design/character-health.md)
+**第二轮专题**　[13 · 部位失效、动作限制与局后恢复](13-body-health.md) · [14 · 伤势联动、体力疲劳与资源归零](14-injuries-survival.md) · [身体与生存设计](../design/character-health.md)
 
 记录可复核的观察、来源位置和待验证问题。区分参考工程的行为与本项目的设计建议。
 
