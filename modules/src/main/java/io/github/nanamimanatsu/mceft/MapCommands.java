@@ -1,9 +1,11 @@
 package io.github.nanamimanatsu.mceft;
 
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.github.nanamimanatsu.mceft.audio.room.RoomScene;
 import io.github.nanamimanatsu.mceft.environment.MapCourse.Gate;
 import io.github.nanamimanatsu.mceft.environment.MapCourse.Phase;
+import io.github.nanamimanatsu.mceft.environment.MapLayout;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -25,16 +27,19 @@ final class MapCommands {
 
     static LiteralArgumentBuilder<CommandSourceStack> commands() {
         var root = Commands.literal("map").executes(ctx -> {
-            ctx.getSource().sendSuccess(() -> Component.literal("/mceft map join | status | listen | leave"), false);
+            ctx.getSource().sendSuccess(() -> Component.literal("/mceft map join [地图名] | status | listen | leave"), false);
             return 1;
         });
-        for (String operation : new String[]{"join", "status", "listen", "leave"}) {
-            root.then(Commands.literal(operation).executes(ctx -> run(ctx.getSource(), operation)));
+        root.then(Commands.literal("join").executes(ctx -> run(ctx.getSource(), "join", ""))
+                .then(Commands.argument("name", StringArgumentType.word()).executes(ctx ->
+                        run(ctx.getSource(), "join", StringArgumentType.getString(ctx, "name")))));
+        for (String operation : new String[]{"status", "listen", "leave"}) {
+            root.then(Commands.literal(operation).executes(ctx -> run(ctx.getSource(), operation, "")));
         }
         return root;
     }
 
-    private static int run(CommandSourceStack source, String operation) {
+    private static int run(CommandSourceStack source, String operation, String name) {
         var mc = Minecraft.getInstance();
         var view = Mceft.INBOX.view();
         if (mc.player == null || view == null) {
@@ -50,11 +55,24 @@ final class MapCommands {
             return 0;
         }
         if (operation.equals("join")) {
+            if (!name.isEmpty()) {
+                if (!connection.hasChannel(MapChannel.Join.TYPE) || !connection.hasChannel(MapChannel.Layout.TYPE)) {
+                    source.sendFailure(Component.literal("服务端未启用命名地图"));
+                    return 0;
+                }
+                try {
+                    MapLayout.checkedName(name);
+                } catch (IllegalArgumentException ex) {
+                    source.sendFailure(Component.literal(ex.getMessage()));
+                    return 0;
+                }
+            }
             clear();
             AudioPreviewCommands.stopSynced();
             var request = Mceft.ENVIRONMENT.join(view.session(), Util.getMillis());
-            MAP.begin(request.subscription());
-            PacketDistributor.sendToServer(new MapChannel.Start(request.session(), request.subscription()));
+            MAP.begin(request.subscription(), name);
+            if (name.isEmpty()) PacketDistributor.sendToServer(new MapChannel.Start(request.session(), request.subscription()));
+            else PacketDistributor.sendToServer(new MapChannel.Join(request.session(), request.subscription(), name));
             return 1;
         }
         if (MAP.subscription() == null) {
@@ -112,7 +130,7 @@ final class MapCommands {
         var state = MAP.state();
         if (state == null) return;
         if (state.anchor() == null || !state.anchor().dimension().equals(mc.player.level().dimension().location())) {
-            EnvironmentCommands.leave(mc, "地图测试已停止，请在原维度以存活角色加入");
+            EnvironmentCommands.leave(mc, "地图测试已停止，请检查地图名、维度和角色状态");
             return;
         }
         if (state.ended()) {
@@ -125,10 +143,10 @@ final class MapCommands {
         var anchor = state.anchor();
         var player = mc.player;
         boolean first = rooms == null;
-        if (first) rooms = RoomScene.demo().open(0);
+        if (first) rooms = MAP.layout().scene().open(0);
         var room = rooms.update(player.getX() - anchor.x(), player.getEyeY() - anchor.y(),
                 player.getZ() - anchor.z(), 0);
-        location = switch (room.roomId()) {
+        location = MAP.named() ? (room.roomId().isEmpty() ? "标注区外" : room.roomId()) : switch (room.roomId()) {
             case "yard" -> "庭院";
             case "cabin" -> "木屋";
             case "upstairs" -> "楼上";
@@ -143,7 +161,7 @@ final class MapCommands {
 
         var progress = state.progress();
         if (lastPhase == Phase.COUNTDOWN && progress.phase() == Phase.TRAVELLING) cancelledUntil = now + 1500;
-        hud = MapHud.describe(state, location, now < cancelledUntil, player.getX(), player.getY(), player.getZ());
+        hud = MapHud.describe(MAP.layout(), state, location, now < cancelledUntil, player.getX(), player.getY(), player.getZ());
         lastPhase = progress.phase();
     }
 
@@ -154,14 +172,12 @@ final class MapCommands {
             return String.format(Locale.ROOT, "正在撤离 · 保持在区内 %.1f 秒", Math.ceil(progress.remainingMs() / 100.0) / 10);
         }
         if (progress.phase() == Phase.SEEK_SPAWN) {
-            return "先进入出生区 · 西门 " + point(anchor, Gate.WEST) + " 或东门 " + point(anchor, Gate.EAST);
+            return "先进入出生区 · 西门 " + anchor.center(MAP.layout().gate(Gate.WEST).spawn()).coordinates()
+                    + " 或东门 " + anchor.center(MAP.layout().gate(Gate.EAST).spawn()).coordinates();
         }
+        var target = MAP.layout().gate(progress.exit());
         return (progress.exit() == Gate.EAST ? "前往东门 " : "前往西门 ")
-                + point(anchor, progress.exit()) + " · 连续停留 8 秒";
-    }
-
-    private static String point(MapChannel.Anchor anchor, Gate gate) {
-        return "(" + anchor.targetX(gate) + ", " + anchor.y() + ", " + anchor.z() + ")";
+                + anchor.center(target.exit()).coordinates() + " · 连续停留 " + target.holdMs() / 1000 + " 秒";
     }
 
     private MapCommands() {}

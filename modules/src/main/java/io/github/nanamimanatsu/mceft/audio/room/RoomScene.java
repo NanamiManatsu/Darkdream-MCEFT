@@ -15,16 +15,16 @@ public final class RoomScene {
             if (x0 >= x1 || y0 >= y1 || z0 >= z1) throw new IllegalArgumentException("Empty room selection");
         }
 
-        boolean contains(double x, double y, double z) {
+        public boolean contains(double x, double y, double z) {
             return x >= x0 && x < x1 && y >= y0 && y < y1 && z >= z0 && z < z1;
         }
 
-        Box unionBounds(Box other) {
+        public Box unionBounds(Box other) {
             return new Box(Math.min(x0, other.x0), Math.min(y0, other.y0), Math.min(z0, other.z0),
                     Math.max(x1, other.x1), Math.max(y1, other.y1), Math.max(z1, other.z1));
         }
 
-        double volume() {
+        public double volume() {
             return ((double) x1 - x0) * ((double) y1 - y0) * ((double) z1 - z0);
         }
     }
@@ -82,6 +82,8 @@ public final class RoomScene {
                 new Room("upstairs", true, List.of(new Box(0, 4, -2, 4, 8, 5)))),
                 List.of(new Door("front", "yard", "cabin", true), new Door("side", "yard", "cabin", false)));
     }
+
+    public List<Room> rooms() { return rooms; }
 
     public Session open() {
         return open(0.5);

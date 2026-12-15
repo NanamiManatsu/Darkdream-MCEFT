@@ -1,11 +1,12 @@
 package io.github.nanamimanatsu.mceft;
 
+import io.github.nanamimanatsu.mceft.audio.room.RoomScene.Box;
 import io.github.nanamimanatsu.mceft.environment.EnvironmentRounds;
 import io.github.nanamimanatsu.mceft.environment.EnvironmentRounds.Listener;
-import io.github.nanamimanatsu.mceft.environment.MapCourse;
 import io.github.nanamimanatsu.mceft.environment.MapCourse.Gate;
 import io.github.nanamimanatsu.mceft.environment.MapCourse.Phase;
 import io.github.nanamimanatsu.mceft.environment.MapCourse.Progress;
+import io.github.nanamimanatsu.mceft.environment.MapLayout;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -25,8 +26,56 @@ final class MapChannel {
         @Override public Type<Start> type() { return TYPE; }
     }
 
+    /** Extra channels keep the original demo request and state wire format intact. */
+    record Join(UUID session, UUID subscription, String name) implements CustomPacketPayload {
+        static final Type<Join> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Mceft.ID, "map_join"));
+        static final StreamCodec<FriendlyByteBuf, Join> CODEC = StreamCodec.of((buf, packet) -> {
+            buf.writeUUID(packet.session);
+            buf.writeUUID(packet.subscription);
+            buf.writeUtf(packet.name, 32);
+        }, buf -> new Join(buf.readUUID(), buf.readUUID(), buf.readUtf(32)));
+
+        Join { MapLayout.checkedName(name); }
+
+        @Override public Type<Join> type() { return TYPE; }
+    }
+
+    /** Sent once, between the initial clock sync and the first progress update. */
+    record Layout(UUID session, UUID subscription, UUID raid, String name, MapLayout layout) implements CustomPacketPayload {
+        static final Type<Layout> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Mceft.ID, "map_layout"));
+        static final StreamCodec<FriendlyByteBuf, Layout> CODEC = StreamCodec.of((buf, packet) -> {
+            buf.writeUUID(packet.session);
+            buf.writeUUID(packet.subscription);
+            buf.writeUUID(packet.raid);
+            buf.writeUtf(packet.name, 32);
+            buf.writeUtf(packet.layout.json(), MapLayout.MAX_JSON_BYTES);
+        }, buf -> new Layout(buf.readUUID(), buf.readUUID(), buf.readUUID(), buf.readUtf(32),
+                MapLayout.parse(buf.readUtf(MapLayout.MAX_JSON_BYTES))));
+
+        Layout {
+            MapLayout.checkedName(name);
+            layout.validate();
+        }
+
+        @Override public Type<Layout> type() { return TYPE; }
+    }
+
+    record Point(int x, int y, int z) {
+        String coordinates() { return x + ", " + y + ", " + z; }
+        double distance(double px, double py, double pz) {
+            return Math.hypot(Math.hypot(x + .5 - px, z + .5 - pz), y - py);
+        }
+    }
+
     record Anchor(ResourceLocation dimension, int x, int y, int z) {
-        int targetX(Gate gate) { return x + gate.centerX(); }
+        Point center(Box box) {
+            return new Point(x + Math.floorDiv(box.x0() + box.x1() - 1, 2),
+                    y + Math.floorDiv(box.y0() + box.y1() - 1, 2), z + Math.floorDiv(box.z0() + box.z1() - 1, 2));
+        }
+
+        static Anchor absolute(MapLayout layout) {
+            return new Anchor(ResourceLocation.parse(layout.dimension()), 0, 0, 0);
+        }
     }
 
     /** A missing anchor and progress denote an unavailable route, e.g. on changing dimension. */
@@ -41,7 +90,7 @@ final class MapChannel {
             }
             if (progress != null) {
                 boolean counting = progress.phase() == Phase.COUNTDOWN;
-                if (progress.remainingMs() < 0 || progress.remainingMs() > MapCourse.HOLD_MS
+                if (progress.remainingMs() < 0 || progress.remainingMs() > 300_000
                         || counting != (progress.remainingMs() > 0)
                         || (progress.phase() != Phase.EXPIRED && (progress.phase() == Phase.SEEK_SPAWN)
                             != (progress.spawn() == null))) {

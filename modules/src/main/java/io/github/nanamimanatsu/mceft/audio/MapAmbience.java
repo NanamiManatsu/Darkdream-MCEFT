@@ -1,5 +1,6 @@
 package io.github.nanamimanatsu.mceft.audio;
 
+import io.github.nanamimanatsu.mceft.audio.room.RoomScene;
 import io.github.nanamimanatsu.mceft.environment.RaidEnvironment;
 
 import java.util.Objects;
@@ -15,8 +16,12 @@ public final class MapAmbience {
     private double nextSecond;
 
     public MapAmbience(RaidEnvironment timeline) {
+        this(timeline, RoomScene.demo());
+    }
+
+    public MapAmbience(RaidEnvironment timeline, RoomScene scene) {
         this.timeline = Objects.requireNonNull(timeline);
-        renderer = new WeatherRoute.Renderer(timeline.at(0).raidId(), Integer.MAX_VALUE);
+        renderer = new WeatherRoute.Renderer(timeline.at(0).raidId(), Integer.MAX_VALUE, scene);
     }
 
     public void update(long elapsedMs, double x, double y, double z) {

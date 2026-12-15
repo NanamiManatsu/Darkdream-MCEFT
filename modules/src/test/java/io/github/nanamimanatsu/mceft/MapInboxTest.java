@@ -87,7 +87,9 @@ class MapInboxTest {
     }
 
     @Test void rejectImpossibleDurationsAndMissingGate() {
-        assertThrows(IllegalArgumentException.class, () -> snapshot(0, new Progress(COUNTDOWN, WEST, 8001)));
+        inbox.begin(subscription);
+        assertFalse(inbox.accept(session, sample, snapshot(0, new Progress(COUNTDOWN, WEST, 8001))));
+        assertThrows(IllegalArgumentException.class, () -> snapshot(0, new Progress(COUNTDOWN, WEST, 300001)));
         assertThrows(IllegalArgumentException.class, () -> snapshot(0, new Progress(COUNTDOWN, null, 55)));
         assertThrows(IllegalArgumentException.class, () -> snapshot(0, new Progress(EXTRACTED, EAST, 1)));
         assertThrows(IllegalArgumentException.class, () -> snapshot(-1, null));

@@ -6,6 +6,7 @@ import io.github.nanamimanatsu.mceft.MapTrial.Feet;
 import io.github.nanamimanatsu.mceft.environment.EnvironmentRounds;
 import io.github.nanamimanatsu.mceft.environment.EnvironmentRounds.Listener;
 import io.github.nanamimanatsu.mceft.environment.MapCourse.Progress;
+import io.github.nanamimanatsu.mceft.environment.RouteLayout;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
@@ -60,8 +61,9 @@ class MapTrialTest implements MapTrial.Players {
         var anchor = new Anchor(WORLD, -6, 67, -4);
         assertEquals(anchor, delivered.get(A).anchor());
         assertEquals(anchor, delivered.get(B).anchor());
-        assertEquals(4, anchor.targetX(delivered.get(A).progress().exit()));
-        assertEquals(-9, anchor.targetX(delivered.get(B).progress().exit()));
+        var route = RouteLayout.demo();
+        assertEquals(4, anchor.center(route.gate(delivered.get(A).progress().exit()).exit()).x());
+        assertEquals(-9, anchor.center(route.gate(delivered.get(B).progress().exit()).exit()).x());
         positions.put(A, RIGHT);
         tick(1000, A);
         positions.put(B, LEFT);

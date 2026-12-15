@@ -1,0 +1,45 @@
+package io.github.nanamimanatsu.mceft;
+
+import io.github.nanamimanatsu.mceft.environment.EnvironmentRounds;
+import io.github.nanamimanatsu.mceft.environment.EnvironmentRounds.Listener;
+import io.github.nanamimanatsu.mceft.environment.MapLibrary;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/** One route snapshot per name for the current clock. The empty name identifies the relative demo. */
+final class MapTrials {
+    private final MapLibrary library;
+    private final Map<String, MapTrial> routes = new HashMap<>();
+
+    MapTrials(MapLibrary library) { this.library = library; }
+
+    MapChannel.Layout join(String name, Listener listener, UUID raid, MapTrial.Feet feet) throws IOException {
+        // An environment subscription replaces the previous one, even if the new map cannot be loaded.
+        var selected = routes.get(name);
+        for (var trial : routes.values()) if (trial != selected) trial.disconnect(listener.player());
+        if (selected == null) {
+            selected = name.isEmpty() ? new MapTrial(raid, feet) : new MapTrial(raid, library.load(name));
+        }
+        if (selected.layout() != null && !feet.dimension().toString().equals(selected.layout().dimension())) {
+            selected.disconnect(listener.player());
+            throw new IOException("地图维度为 " + selected.layout().dimension());
+        }
+        routes.putIfAbsent(name, selected);
+        selected.join(listener);
+        return selected.layout() == null ? null
+                : new MapChannel.Layout(listener.session(), listener.subscription(), raid, name, selected.layout());
+    }
+
+    void disconnect(UUID player) { routes.values().forEach(trial -> trial.disconnect(player)); }
+    void leave(Listener listener) { routes.values().forEach(trial -> trial.leave(listener)); }
+
+    void tick(long elapsedMs, MapTrial.Players players) {
+        for (var trial : routes.values()) trial.tick(elapsedMs, players);
+        if (elapsedMs == EnvironmentRounds.DURATION_MS) routes.clear();
+    }
+
+    boolean empty() { return routes.isEmpty(); }
+}

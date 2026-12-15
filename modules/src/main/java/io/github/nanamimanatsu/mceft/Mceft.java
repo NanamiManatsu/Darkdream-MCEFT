@@ -3,6 +3,7 @@ package io.github.nanamimanatsu.mceft;
 import com.mojang.logging.LogUtils;
 import io.github.nanamimanatsu.mceft.catalog.ItemCatalog;
 import io.github.nanamimanatsu.mceft.environment.EnvironmentRounds;
+import io.github.nanamimanatsu.mceft.environment.MapLibrary;
 import io.github.nanamimanatsu.mceft.storage.StashService;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -38,10 +39,14 @@ public final class Mceft {
     static final MapInbox MAP = new MapInbox();
     private StashService stashes;
     private EnvironmentRounds rounds;
-    private MapTrial trial;
+    static EditorChannel.Preview PREVIEW;
+    private MapLibrary maps;
+    private MapTrials trials;
+    private final MapEditor editor = new MapEditor(() -> maps);
 
     public Mceft(IEventBus modBus) {
         modBus.addListener(this::register);
+        NeoForge.EVENT_BUS.addListener(editor::register);
         NeoForge.EVENT_BUS.addListener(this::logout);
         NeoForge.EVENT_BUS.addListener(this::start);
         NeoForge.EVENT_BUS.addListener(this::stop);
@@ -52,14 +57,22 @@ public final class Mceft {
     private void register(RegisterPayloadHandlersEvent event) {
         var map = event.registrar("1").optional();
         map.playToServer(MapChannel.Start.TYPE, MapChannel.Start.CODEC, (packet, context) ->
-                subscribe(new EnvironmentChannel.Request(packet.session(), packet.subscription(), true), context, true));
+                subscribe(new EnvironmentChannel.Request(packet.session(), packet.subscription(), true), context, ""));
+        map.playToServer(MapChannel.Join.TYPE, MapChannel.Join.CODEC, (packet, context) ->
+                subscribe(new EnvironmentChannel.Request(packet.session(), packet.subscription(), true), context, packet.name()));
+        map.playToClient(EditorChannel.Preview.TYPE, EditorChannel.Preview.CODEC,
+                (packet, context) -> PREVIEW = packet.layout() == null ? null : packet);
+        map.playToClient(MapChannel.Layout.TYPE, MapChannel.Layout.CODEC, (packet, context) -> {
+            var view = INBOX.view();
+            if (view != null) MAP.accept(view.session(), ENVIRONMENT.read(view.session(), Util.getMillis()), packet);
+        });
         map.playToClient(MapChannel.State.TYPE, MapChannel.State.CODEC, (packet, context) -> {
             var view = INBOX.view();
             if (view != null) MAP.accept(view.session(), ENVIRONMENT.read(view.session(), Util.getMillis()), packet);
         });
         var environment = event.registrar("1").optional();
         environment.playToServer(EnvironmentChannel.Request.TYPE, EnvironmentChannel.Request.CODEC,
-                (packet, context) -> subscribe(packet, context, false));
+                (packet, context) -> subscribe(packet, context, null));
         environment.playToClient(EnvironmentChannel.Sync.TYPE, EnvironmentChannel.Sync.CODEC, (packet, context) -> {
             var view = INBOX.view();
             if (view != null) ENVIRONMENT.accept(view.session(), packet, Util.getMillis());
@@ -82,32 +95,37 @@ public final class Mceft {
         });
     }
 
-    private void subscribe(EnvironmentChannel.Request packet, IPayloadContext context, boolean withMap) {
+    private void subscribe(EnvironmentChannel.Request packet, IPayloadContext context, String mapName) {
         var player = (ServerPlayer) context.player();
         if (rounds == null || !player.connection.hasChannel(EnvironmentChannel.Sync.TYPE)
-                || withMap && !player.connection.hasChannel(MapChannel.State.TYPE)
+                || mapName != null && !player.connection.hasChannel(MapChannel.State.TYPE)
+                || mapName != null && !mapName.isEmpty() && !player.connection.hasChannel(MapChannel.Layout.TYPE)
                 || !stashes.hasSession(player.getUUID(), packet.session())) return;
         var listener = new EnvironmentRounds.Listener(player.getUUID(), packet.session(), packet.subscription());
         if (!packet.join()) {
             rounds.leave(listener);
-            if (trial != null) trial.leave(listener);
+            trials.leave(listener);
             return;
         }
         long now = Util.getMillis();
         syncEnvironment(player.server, now);
         var update = rounds.join(listener, now, Instant.now().getEpochSecond());
         context.reply(EnvironmentChannel.Sync.of(update, true));
-        if (withMap) {
-            if (!player.isAlive() || player.isSpectator()) {
-                if (trial != null) trial.disconnect(player.getUUID());
-                context.reply(MapChannel.State.of(listener, update.round().id(), update.elapsedMs(), null, null));
-                return;
-            }
-            if (trial == null) trial = new MapTrial(update.round().id(), feet(player));
-            trial.join(listener);
-        } else if (trial != null) {
-            trial.disconnect(player.getUUID());
+        if (mapName == null) {
+            trials.disconnect(player.getUUID());
+            return;
         }
+        if (player.isAlive() && !player.isSpectator()) {
+            try {
+                var snapshot = trials.join(mapName, listener, update.round().id(), feet(player));
+                if (snapshot != null) context.reply(snapshot);
+                return;
+            } catch (IOException ex) {
+                player.displayClientMessage(Component.literal("无法加入地图 · " + ex.getMessage()), false);
+            }
+        }
+        trials.disconnect(player.getUUID());
+        context.reply(MapChannel.State.of(listener, update.round().id(), update.elapsedMs(), null, null));
     }
 
     private static MapTrial.Feet feet(ServerPlayer player) {
@@ -121,8 +139,8 @@ public final class Mceft {
     private void syncEnvironment(MinecraftServer server, long now) {
         var updates = rounds.tick(now);
         // Resolve an exact-deadline exit before delivering the final clock pulse.
-        if (trial != null) {
-            trial.tick(rounds.elapsedMs(), new MapTrial.Players() {
+        if (!trials.empty()) {
+            trials.tick(rounds.elapsedMs(), new MapTrial.Players() {
                 private ServerPlayer connected(EnvironmentRounds.Listener listener) {
                     var player = server.getPlayerList().getPlayer(listener.player());
                     return player != null && player.connection.hasChannel(MapChannel.State.TYPE)
@@ -139,7 +157,6 @@ public final class Mceft {
                     if (player != null) PacketDistributor.sendToPlayer(player, state);
                 }
             });
-            if (rounds.elapsedMs() == EnvironmentRounds.DURATION_MS) trial = null;
         }
         for (var update : updates) {
             var listener = update.listener();
@@ -160,7 +177,7 @@ public final class Mceft {
         if (stashes != null) {
             if ("leave".equals(packet.command()) && stashes.hasSession(player.getUUID(), packet.session())) {
                 rounds.disconnect(player.getUUID());
-                if (trial != null) trial.disconnect(player.getUUID());
+                trials.disconnect(player.getUUID());
             }
             try {
                 result = stashes.handle(player.getUUID(), player.hasPermissions(2), packet.session(),
@@ -173,9 +190,11 @@ public final class Mceft {
     }
 
     private void logout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (stashes == null || !(event.getEntity() instanceof ServerPlayer player)) return;
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        editor.disconnect(player.getUUID());
+        if (stashes == null) return;
         rounds.disconnect(player.getUUID());
-        if (trial != null) trial.disconnect(player.getUUID());
+        trials.disconnect(player.getUUID());
         try { stashes.disconnect(player.getUUID()); }
         catch (IOException ex) { LOG.error("MCEFT failed to close stash", ex); }
     }
@@ -185,6 +204,8 @@ public final class Mceft {
     }
 
     private void start(ServerStartingEvent event) {
+        maps = new MapLibrary(event.getServer().getWorldPath(LevelResource.ROOT).resolve(ID).resolve("maps"));
+        trials = new MapTrials(maps);
         catalog = null;
         try {
             var loaded = ItemCatalog.load(FMLPaths.CONFIGDIR.get().resolve(ID).resolve("items"));
@@ -201,7 +222,9 @@ public final class Mceft {
     private void stop(ServerStoppedEvent event) {
         catalog = null;
         rounds = null;
-        trial = null;
+        trials = null;
+        editor.clear();
+        maps = null;
         try {
             if (stashes != null) stashes.close();
         } catch (IOException ex) {
